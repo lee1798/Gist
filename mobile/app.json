@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Gist",
+    "slug": "gist",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.gistreader.app",
+      "versionCode": 1,
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#FAF5F8" }
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-status-bar",
+      ["expo-camera", { "cameraPermission": "Gist uses the camera to scan a printed page.", "recordAudioAndroid": false }]
+    ],
+    "extra": { "apiUrl": "" }
+  }
+}

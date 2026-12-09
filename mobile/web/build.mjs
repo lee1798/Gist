@@ -1,0 +1,33 @@
+import { build } from 'esbuild';
+await build({
+  entryPoints: ['web/entry.tsx'],
+  bundle: true,
+  outfile: 'web/dist/bundle.js',
+  format: 'iife',
+  platform: 'browser',
+  jsx: 'transform',
+  loader: { '.js': 'jsx', '.ttf': 'file', '.png': 'dataurl' },
+  resolveExtensions: ['.web.tsx', '.web.ts', '.web.js', '.tsx', '.ts', '.js', '.jsx', '.json'],
+  mainFields: ['browser', 'module', 'main'],
+  define: { __DEV__: 'true', 'process.env.NODE_ENV': '"production"', global: 'window' },
+  alias: {
+    'react-native': './web/stubs/rn-web-longpress.js',
+    '@react-native/assets-registry/registry': './web/stubs/assets-registry.js',
+    '@react-native/assets-registry': './web/stubs/assets-registry.js',
+    'expo-font': './web/stubs/expo-font.js',
+    'expo-status-bar': './web/stubs/expo-status-bar.js',
+    '@expo-google-fonts/lora': './web/stubs/lora.js',
+    '@expo-google-fonts/inter': './web/stubs/inter.js',
+    '@expo-google-fonts/noto-sans-tamil': './web/stubs/tamil.js',
+    '@expo-google-fonts/merriweather': './web/stubs/merriweather.js',
+    '@expo-google-fonts/source-serif-4': './web/stubs/sourceserif.js',
+    '@expo-google-fonts/atkinson-hyperlegible': './web/stubs/atkinson.js',
+    'expo-camera': './web/stubs/expo-camera.js',
+    'expo-clipboard': './web/stubs/expo-clipboard.js',
+    '@react-native-ml-kit/text-recognition': './web/stubs/ml-kit.js',
+    'expo-image-picker': './web/stubs/expo-image-picker.js',
+    'expo-haptics': './web/stubs/expo-haptics.js',
+  },
+  logLevel: 'error',
+});
+console.log('built');

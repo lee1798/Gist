@@ -1,0 +1,16 @@
+# Pings the server every 10 minutes so a free Render service does not go to sleep.
+# Turn it on: in the GitHub repository, Settings > Secrets and variables > Actions > Variables,
+# add SERVER_URL with your server address, for example https://gist-server.onrender.com
+name: Keep server awake
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: ${{ vars.SERVER_URL != '' }}
+    steps:
+      - run: curl -fsS --retry 3 --retry-delay 20 --max-time 90 "${{ vars.SERVER_URL }}/health"
