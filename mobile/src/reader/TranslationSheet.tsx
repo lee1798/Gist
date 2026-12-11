@@ -10,7 +10,7 @@ export type TranslationState =
   | { status: 'idle' }
   | { status: 'loading'; word: string }
   | { status: 'ok'; data: Translation }
-  | { status: 'error'; word: string; reason: 'offline' | 'notfound' | 'limit' | 'failed' };
+  | { status: 'error'; word: string; reason: 'offline' | 'notfound' | 'limit' | 'failed' | 'foreign' };
 
 type Props = {
   state: TranslationState;
@@ -62,10 +62,12 @@ export function TranslationSheet({ state, saved, onSave, onRetry, onClose }: Pro
       {state.status === 'error' && (
         <>
           <AppText variant="label" style={{ color: colors.danger }}>
-            {state.reason === 'notfound' ? 'No translation found' : state.reason === 'limit' ? 'Daily limit reached' : 'Can’t translate right now'}
+            {state.reason === 'foreign' ? 'Already not English' : state.reason === 'notfound' ? 'No translation found' : state.reason === 'limit' ? 'Daily limit reached' : 'Can’t translate right now'}
           </AppText>
           <AppText color="muted">
-            {state.reason === 'offline'
+            {state.reason === 'foreign'
+              ? 'Gist translates English words into Tamil. Tap an English word to see its meaning.'
+              : state.reason === 'offline'
               ? 'You’re offline. Check your connection and try again. Words you’ve already translated still work.'
               : state.reason === 'limit'
               ? 'You’ve used your free translations for today. Sign in for more, or come back tomorrow.'

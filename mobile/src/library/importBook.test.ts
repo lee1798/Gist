@@ -87,6 +87,46 @@ describe('importEpub', () => {
     expect(r.book.fileHash).toHaveLength(64);
   });
 
+  it('imports a big book (17 MB) in pieces, never reading it whole', async () => {
+    const zip = new JSZip();
+    zip.file('mimetype', 'application/epub+zip');
+    zip.file('META-INF/container.xml', container);
+    zip.file('OEBPS/content.opf', opf('', '<item id="c" href="c.png" media-type="image/png" properties="cover-image"/>'));
+    zip.file('OEBPS/c.png', PNG, { base64: true });
+    zip.file('OEBPS/huge.bin', new Uint8Array(17 * 1024 * 1024).map((_, i) => (i * 13) % 251), { compression: 'STORE' });
+    const bytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array', compression: 'STORE' }));
+    const whole = jest.fn();
+    const seen: string[] = [];
+    const d = deps('', {
+      readBase64: whole,
+      sha256: async (t) => (seen.push(t.slice(0, 4)), sha(t)),
+      fileSize: async () => bytes.length,
+      readRange: async (_u, o, l) => bytes.slice(o, o + l),
+    });
+    const r = await importEpub({ uri: 'u', name: 'big.epub' }, [], d);
+    expect(whole).not.toHaveBeenCalled();
+    expect(seen[0]).toBe('big:');
+    expect(r.book).toMatchObject({ title: 'Tom & Jerry’s Tea', author: 'N. Perera' });
+    expect(r.book.coverUri).toBe(`file:///covers/${r.book.id}.png`);
+    // the same file gives the same id again (needed for sync between phones)
+    const again = await importEpub({ uri: 'u', name: 'other-name.epub' }, [], d);
+    expect(again.book.id).toBe(r.book.id);
+  });
+
+  it('reports its steps in order, and stops cleanly when cancelled', async () => {
+    const b64 = await makeEpub(opf());
+    const steps: number[] = [];
+    await importEpub({ uri: 'u', name: 'a.epub' }, [], deps(b64), { onStep: (n) => steps.push(n) });
+    expect(steps).toEqual([1, 2, 3, 4]);
+
+    const d = deps(b64);
+    let stop = false;
+    await expect(
+      importEpub({ uri: 'u', name: 'b.epub' }, [], d, { onStep: (n) => { if (n === 2) stop = true; }, isCancelled: () => stop }),
+    ).rejects.toMatchObject({ code: 'cancelled' });
+    expect(d.copied).toHaveLength(0); // nothing was saved
+  });
+
   it('reports a duplicate and copies nothing', async () => {
     const b64 = await makeEpub(opf());
     const d = deps(b64);

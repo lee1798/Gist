@@ -9,15 +9,40 @@
     "android": {
       "package": "com.gistreader.app",
       "versionCode": 1,
-      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#FAF5F8" }
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2B1244"
+      }
     },
     "plugins": [
       "expo-font",
       "expo-secure-store",
       "expo-sqlite",
       "expo-status-bar",
-      ["expo-camera", { "cameraPermission": "Gist uses the camera to scan a printed page.", "recordAudioAndroid": false }]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Gist uses the camera to scan a printed page.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#FAF5F8",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#170D1C"
+          }
+        }
+      ],
+      "./plugins/withReleaseSigning"
     ],
-    "extra": { "apiUrl": "" }
+    "extra": {
+      "apiUrl": ""
+    }
   }
 }

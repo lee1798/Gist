@@ -9,17 +9,23 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      GIST_KEYSTORE_BASE64: ${{ secrets.GIST_KEYSTORE_BASE64 }}
+      GIST_KEYSTORE_PASSWORD: ${{ secrets.GIST_KEYSTORE_PASSWORD }}
+      GIST_KEY_ALIAS: ${{ secrets.GIST_KEY_ALIAS }}
+      GIST_KEY_PASSWORD: ${{ secrets.GIST_KEY_PASSWORD }}
+      HAS_KEY: ${{ secrets.GIST_KEYSTORE_BASE64 != '' }}
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -27,10 +33,19 @@ jobs:
       - name: Put the server address into the app
         if: ${{ vars.SERVER_URL != '' }}
         run: node -e "const f='app.json',j=require('./'+f);j.expo.extra.apiUrl='${{ vars.SERVER_URL }}';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+      - name: Use our signing key (so each new APK installs over the old one)
+        if: ${{ env.HAS_KEY == 'true' }}
+        run: |
+          echo "$GIST_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/gist.keystore"
+          echo "GIST_KEYSTORE_FILE=$RUNNER_TEMP/gist.keystore" >> "$GITHUB_ENV"
+          echo "GIST_KEYSTORE_PASSWORD=$GIST_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "GIST_KEY_ALIAS=$GIST_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "GIST_KEY_PASSWORD=$GIST_KEY_PASSWORD" >> "$GITHUB_ENV"
       - run: npx expo prebuild --platform android --no-install
-      - run: ./gradlew assembleRelease --no-daemon
+      # arm64 only: every modern phone uses it, and the APK is much smaller than with 4 CPU types.
+      - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
         working-directory: mobile/android
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: gist-apk
           path: mobile/android/app/build/outputs/apk/release/*.apk

@@ -1,4 +1,6 @@
 import JSZip from 'jszip';
+import { bytesToBase64 } from './base64';
+import { LazyZip } from './lazyZip';
 
 export type EpubCover = { base64: string; ext: 'jpg' | 'png' | 'gif' | 'webp' };
 export type EpubMeta = { title: string; author: string; cover?: EpubCover };
@@ -57,13 +59,32 @@ const extFor = (mediaType: string): EpubCover['ext'] | null =>
   : mediaType === 'image/webp' ? 'webp'
   : null;
 
+/** Where the files of an EPUB can be read from: a zip held in memory, or a big zip read in pieces. */
+type Source = { text(name: string): Promise<string | undefined>; base64(name: string): Promise<string | undefined> };
+
 /** Reads title, author and cover from an opened EPUB (a zip file). */
-export async function readEpubMeta(zip: JSZip, fallbackTitle = 'Untitled'): Promise<EpubMeta> {
-  const container = await zip.file('META-INF/container.xml')?.async('string');
+export function readEpubMeta(zip: JSZip, fallbackTitle = 'Untitled'): Promise<EpubMeta> {
+  return readMeta({ text: async (n) => zip.file(n)?.async('string'), base64: async (n) => zip.file(n)?.async('base64') }, fallbackTitle);
+}
+
+/** The same, for a big EPUB read in pieces. Only the few files needed are read. */
+export function readEpubMetaFromLazyZip(zip: LazyZip, fallbackTitle = 'Untitled'): Promise<EpubMeta> {
+  const dec = new TextDecoder();
+  return readMeta(
+    {
+      text: async (n) => (zip.has(n) ? dec.decode(await zip.read(n)) : undefined),
+      base64: async (n) => (zip.has(n) ? bytesToBase64(await zip.read(n)) : undefined),
+    },
+    fallbackTitle,
+  );
+}
+
+async function readMeta(zip: Source, fallbackTitle: string): Promise<EpubMeta> {
+  const container = await zip.text('META-INF/container.xml');
   if (!container) throw new NotAnEpubError();
   const opfPath = tagsNamed(container, 'rootfile').map(attrs).find((a) => a['full-path'])?.['full-path'];
   if (!opfPath) throw new NotAnEpubError();
-  const opf = await zip.file(opfPath)?.async('string');
+  const opf = await zip.text(opfPath);
   if (!opf) throw new NotAnEpubError();
 
   const title = firstText(opf, 'title') ?? fallbackTitle;
@@ -81,8 +102,8 @@ export async function readEpubMeta(zip: JSZip, fallbackTitle = 'Untitled'): Prom
   const ext = item ? extFor(item['media-type'] ?? '') : null;
   if (item?.href && ext) {
     const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
-    const file = zip.file(resolvePath(dir, item.href));
-    if (file) cover = { base64: await file.async('base64'), ext };
+    const data = await zip.base64(resolvePath(dir, item.href));
+    if (data) cover = { base64: data, ext };
   }
   return { title, author, ...(cover ? { cover } : {}) };
 }

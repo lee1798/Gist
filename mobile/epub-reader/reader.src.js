@@ -1,4 +1,5 @@
 import ePub from 'epubjs';
+import { openLazyZip } from '../src/library/lazyZip';
 import lora from '@expo-google-fonts/lora/400Regular/Lora_400Regular.ttf';
 
 // The WebView cannot see the app's fonts, so Lora is built into this page.
@@ -47,9 +48,88 @@ let settings = {
   insetTop: 0,
   insetBottom: 0,
   highlight: '#E8588A',
+  reduceMotion: false,
 };
 
 const viewer = () => document.getElementById('viewer');
+
+// Page turns fade softly (skipped when the phone's "reduce animations" setting is on).
+async function turn(dir) {
+  if (!rendition) return;
+  const el = viewer();
+  if (settings.reduceMotion) {
+    if (dir === 'next') rendition.next(); else rendition.prev();
+    return;
+  }
+  el.style.transition = 'opacity 70ms ease-out';
+  el.style.opacity = '0.2';
+  try { await (dir === 'next' ? rendition.next() : rendition.prev()); } catch (e) {}
+  requestAnimationFrame(() => {
+    el.style.transition = 'opacity 150ms ease-in';
+    el.style.opacity = '1';
+  });
+}
+
+// Whole-book page numbers ("3 / 9756"): the book is cut into screen-sized pieces once per font size and layout.
+function charsPerPage() {
+  const { w, h } = layoutSize();
+  const perLine = Math.floor(w / (settings.fontSize * 0.52));
+  const lines = Math.floor(h / (settings.fontSize * settings.lineHeight));
+  return Math.max(300, Math.round(perLine * lines * 0.85));
+}
+function locationsKey() {
+  const { w, h } = layoutSize();
+  return [settings.fontSize, settings.lineHeight, settings.margin, Math.round(w), Math.round(h)].join('|');
+}
+let locationsFor = null; // the key the current page numbers were made for
+let locationsRun = 0;
+let makingKey = null; // the key a run in progress is making page numbers for
+let locationsTimer = null;
+const locationsReady = () => !!(book && book.locations && book.locations.length() && locationsFor);
+function relocatedPayload(loc) {
+  const ok = locationsReady();
+  return {
+    type: 'relocated',
+    cfi: loc.start.cfi,
+    percentage: ok ? book.locations.percentageFromCfi(loc.start.cfi) : null,
+    chapter: chapterFor(loc.start.href),
+    atStart: !!loc.atStart,
+    atEnd: !!loc.atEnd,
+    page: loc.start.displayed ? loc.start.displayed.page : null,
+    pages: loc.start.displayed ? loc.start.displayed.total : null,
+    place: ok ? book.locations.locationFromCfi(loc.start.cfi) : null,
+    places: ok ? book.locations.length() : null,
+  };
+}
+async function prepareLocations(saved) {
+  const key = locationsKey();
+  const run = ++locationsRun;
+  makingKey = key;
+  try {
+    if (saved && saved.key === key && saved.json) {
+      book.locations.load(saved.json);
+    } else {
+      await book.locations.generate(charsPerPage());
+      if (run !== locationsRun) return; // the layout changed meanwhile; a newer run is in charge
+      post({ type: 'locationsReady', key, json: book.locations.save() });
+    }
+    locationsFor = key;
+    makingKey = null;
+    post({ type: 'locations' });
+    const cur = rendition && rendition.currentLocation();
+    if (cur && cur.start) post(relocatedPayload(cur));
+  } catch (e) {
+    makingKey = null;
+  }
+}
+function refreshLocationsSoon() {
+  if (!book || !rendition) return;
+  const key = locationsKey();
+  if (locationsFor === key || makingKey === key) return;
+  locationsFor = null;
+  clearTimeout(locationsTimer);
+  locationsTimer = setTimeout(() => prepareLocations(null), 1500);
+}
 
 function layoutSize() {
   const w = Math.max(100, window.innerWidth - settings.margin * 2);
@@ -128,7 +208,21 @@ function wordAt(doc, x, y) {
   }
   if (!node || node.nodeType !== 3) return null;
   const text = node.textContent || '';
-  const isLetter = (c) => /[A-Za-z\u2019'-]/.test(c);
+  const isLetter = (c) => /[A-Za-z\u00C0-\u024F\u2019'-]/.test(c);
+  // A letter from another script (for example Tamil) is not an English word: tell the app, so it can say so.
+  const isForeign = (c) => !!c && /\p{L}/u.test(c) && !/[A-Za-z\u00C0-\u024F]/.test(c);
+  if (isForeign(text[offset]) || (!isLetter(text[offset] || ' ') && isForeign(text[offset - 1]))) {
+    let fa = isForeign(text[offset]) ? offset : offset - 1;
+    let fb = fa;
+    while (fa > 0 && /\p{L}|\p{M}/u.test(text[fa - 1])) fa--;
+    while (fb < text.length && /\p{L}|\p{M}/u.test(text[fb])) fb++;
+    const fr = doc.createRange();
+    fr.setStart(node, fa);
+    fr.setEnd(node, fb);
+    const hitF = Array.from(fr.getClientRects()).some((q) => x >= q.left - 4 && x <= q.right + 4 && y >= q.top - 4 && y <= q.bottom + 4);
+    if (hitF) return { foreign: text.slice(fa, fb) };
+    return null;
+  }
   let a = offset;
   let b = offset;
   while (a > 0 && isLetter(text[a - 1])) a--;
@@ -165,7 +259,10 @@ function handleClick(e, contents) {
   if (String(contents.window.getSelection())) return; // text is being selected, not tapped
   // Inside the book area: tap a word to translate, tap blank space to show or hide the controls.
   const found = wordAt(contents.document, e.clientX, e.clientY);
-  if (found) {
+  if (found && found.foreign) {
+    clearSelection();
+    post({ type: 'foreignWord', word: found.foreign });
+  } else if (found) {
     const cfi = contents.cfiFromRange(found.range);
     setSelection(cfi);
     const sentence = (found.range.startContainer.textContent || '').trim().slice(0, 240);
@@ -176,12 +273,141 @@ function handleClick(e, contents) {
   }
 }
 
+// ---- Big books: read the file in pieces through the app, and load images only for the chapter on screen ----
+const BOOK_BASE = '/book/';
+let rangeCounter = 0;
+const pendingRanges = new Map();
+const b64ToBytes = (b64) => {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+const readPiece = (offset, length) =>
+  new Promise((resolve, reject) => {
+    const id = ++rangeCounter;
+    pendingRanges.set(id, { resolve, reject });
+    post({ type: 'readRange', id, offset, length });
+  });
+// Ask for at most 1 MB at a time, so no single message to the app is huge.
+async function readRange(offset, length) {
+  const PIECE = 1024 * 1024;
+  if (length <= PIECE) return readPiece(offset, length);
+  const out = new Uint8Array(length);
+  for (let at = 0; at < length; at += PIECE) out.set(await readPiece(offset + at, Math.min(PIECE, length - at)), at);
+  return out;
+}
+const mimeFor = (path) => {
+  const ext = (path.split('.').pop() || '').toLowerCase();
+  return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', css: 'text/css', ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' }[ext] || 'application/octet-stream';
+};
+const textOf = (bytes) => new TextDecoder('utf-8').decode(bytes);
+
+function lazyBook(zip) {
+  // epub.js asks for files by address; we answer from the zip.
+  const pathOf = (url) => decodeURI(String(url).split('#')[0].split('?')[0]).replace(/^.*?\/book\//, '');
+  const requestMethod = async (url, type) => {
+    const path = pathOf(url);
+    const bytes = await zip.read(path);
+    const kind = type || (path.split('.').pop() || '').toLowerCase();
+    const parse = (mime) => new DOMParser().parseFromString(textOf(bytes), mime);
+    if (['xml', 'opf', 'ncx'].includes(kind)) return parse('text/xml');
+    if (kind === 'xhtml') return parse('application/xhtml+xml');
+    if (kind === 'html' || kind === 'htm') return parse('text/html');
+    if (kind === 'json') return JSON.parse(textOf(bytes));
+    if (kind === 'blob') return new Blob([bytes], { type: mimeFor(path) });
+    if (kind === 'binary') return bytes.buffer;
+    return textOf(bytes);
+  };
+
+  // Blob addresses for the images of the chapters near the one being read; older ones are released.
+  const perSection = new Map();
+  const blobFor = async (path, mine) => {
+    if (mine.has(path)) return mine.get(path);
+    if (!zip.has(path)) return null;
+    const url = URL.createObjectURL(new Blob([await zip.read(path)], { type: mimeFor(path) }));
+    mine.set(path, url);
+    return url;
+  };
+  const resolveIn = (baseUrl, ref) => {
+    if (!ref || /^(data:|blob:|https?:|#|\/\/)/i.test(ref)) return null;
+    try {
+      // baseUrl is the chapter's address: absolute (file:///book/...) or just a path (/book/...).
+      const base = /^[a-z][a-z0-9+.-]*:/i.test(baseUrl) ? baseUrl : 'http://book' + baseUrl;
+      return decodeURI(new URL(ref, base).pathname).replace(/^.*?\/book\//, '');
+    } catch (e) {
+      return null;
+    }
+  };
+  const cssWithUrls = async (css, cssPath, mine) => {
+    const found = [...css.matchAll(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g)];
+    let out = css;
+    for (const m of found) {
+      const path = resolveIn('/book/' + cssPath, m[2]);
+      const url = path ? await blobFor(path, mine) : null;
+      if (url) out = out.split(m[0]).join(`url(${url})`);
+    }
+    return out;
+  };
+  const inline = async (html, section) => {
+    const mine = new Map();
+    let out = html;
+    // images
+    const tags = [...html.matchAll(/<(img|image)\b[^>]*>/gi)];
+    for (const t of tags) {
+      let tag = t[0];
+      const m = tag.match(/\s((?:xlink:)?href|src)\s*=\s*("([^"]*)"|'([^']*)')/i);
+      if (!m) continue;
+      const path = resolveIn(section.url, m[3] ?? m[4]);
+      const url = path ? await blobFor(path, mine) : null;
+      if (url) out = out.replace(t[0], tag.replace(m[0], ` ${m[1]}="${url}"`));
+    }
+    // stylesheets become <style> blocks (fonts and pictures inside them are loaded the same way)
+    const links = [...html.matchAll(/<link\b[^>]*rel\s*=\s*["']stylesheet["'][^>]*>/gi)];
+    for (const l of links) {
+      const href = l[0].match(/href\s*=\s*("([^"]*)"|'([^']*)')/i);
+      const path = href ? resolveIn(section.url, href[2] ?? href[3]) : null;
+      if (!path || !zip.has(path)) continue;
+      const css = await cssWithUrls(textOf(await zip.read(path)), path, mine);
+      out = out.replace(l[0], '<style>' + css.replace(/<\/style/gi, '<\\/style') + '</style>');
+    }
+    // release the pictures of chapters far from this one
+    perSection.set(section.index, mine);
+    if (perSection.size > 5) {
+      const oldest = [...perSection.keys()].sort((a, b) => Math.abs(b - section.index) - Math.abs(a - section.index))[0];
+      perSection.get(oldest).forEach((u) => URL.revokeObjectURL(u));
+      perSection.delete(oldest);
+    }
+    return out;
+  };
+
+  const b = ePub({ requestMethod, replacements: 'none' });
+  b.spine.hooks.serialize.register(async (output, section) => {
+    section.output = await inline(section.output, section);
+  });
+  return b;
+}
+
 async function load(msg) {
   settings = { ...settings, ...(msg.settings || {}) };
   try {
-    const bytes = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0));
-    book = ePub();
-    await book.open(bytes.buffer, 'binary');
+    if (msg.lazySize) {
+      // Big book: read in pieces through the app, images only for the chapter on screen.
+      const zip = await openLazyZip({ size: msg.lazySize, read: readRange });
+      book = lazyBook(zip);
+      await book.open(BOOK_BASE, 'directory');
+    } else if (msg.bytes) {
+      // Already decoded piece by piece (big books)
+      book = ePub();
+      await book.open(msg.bytes.buffer, 'binary');
+    } else {
+      // A plain loop is several times faster than Uint8Array.from(..., callback) on small books.
+      const bin = atob(msg.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      book = ePub();
+      await book.open(bytes.buffer, 'binary');
+    }
     applyLayout();
     const { w, h } = layoutSize();
     rendition = book.renderTo('viewer', {
@@ -200,30 +426,22 @@ async function load(msg) {
     rendition.on('click', handleClick);
     // Swipe left or right to turn pages.
     let sx = 0;
+    let st = 0;
     let sy = 0;
-    rendition.on('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.screenX; sy = t.screenY; });
+    rendition.on('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.screenX; sy = t.screenY; st = Date.now(); });
     rendition.on('touchend', (e) => {
       const t = e.changedTouches[0];
       const dx = t.screenX - sx;
       const dy = t.screenY - sy;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      // A long swipe or a quick short flick, and not mostly up or down
+      const flick = Date.now() - st < 250 && Math.abs(dx) > 24;
+      if ((Math.abs(dx) > 40 || flick) && Math.abs(dx) > Math.abs(dy) * 1.2) {
         clearSelection();
-        if (dx < 0) rendition.next(); else rendition.prev();
+        turn(dx < 0 ? 'next' : 'prev');
         post({ type: 'swipe', direction: dx < 0 ? 'next' : 'prev' });
       }
     });
-    rendition.on('relocated', (loc) => {
-      let pct = null;
-      if (book.locations && book.locations.length()) pct = book.locations.percentageFromCfi(loc.start.cfi);
-      post({
-        type: 'relocated',
-        cfi: loc.start.cfi,
-        percentage: pct,
-        chapter: chapterFor(loc.start.href),
-        atStart: !!loc.atStart,
-        atEnd: !!loc.atEnd,
-      });
-    });
+    rendition.on('relocated', (loc) => post(relocatedPayload(loc)));
     rendition.on('selected', (cfiRange, contents) => {
       const text = contents.window.getSelection().toString().trim();
       if (text) post({ type: 'selected', text, cfi: cfiRange });
@@ -234,13 +452,7 @@ async function load(msg) {
     const nav = await book.loaded.navigation;
     flatToc = flattenToc(nav.toc);
     post({ type: 'loaded', title: meta.title || '', author: meta.creator || '', toc: flatToc });
-    book.locations.generate(1200).then(() => {
-      post({ type: 'locations' });
-      const cur = rendition.currentLocation();
-      if (cur && cur.start) {
-        post({ type: 'relocated', cfi: cur.start.cfi, percentage: book.locations.percentageFromCfi(cur.start.cfi), chapter: chapterFor(cur.start.href), atStart: !!cur.atStart, atEnd: !!cur.atEnd });
-      }
-    });
+    prepareLocations(msg.locations);
   } catch (err) {
     post({ type: 'error', message: String((err && err.message) || err) });
   }
@@ -269,16 +481,46 @@ async function runSearch(msg) {
   if (token === searchToken) post({ type: 'searchDone', id: msg.id, total });
 }
 
+// A big book is decoded piece by piece straight into one array. This avoids joining the whole text into one huge string.
+let bookBytes = null;
+let bookOffset = 0;
 window.__fromRN = function (msg) {
   switch (msg.type) {
     case 'load': load(msg); break;
+    case 'loadLazy': load({ lazySize: msg.size, cfi: msg.cfi, settings: msg.settings, locations: msg.locations }); break;
+    case 'range': {
+      const p = pendingRanges.get(msg.id);
+      if (!p) break;
+      pendingRanges.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error)); else p.resolve(b64ToBytes(msg.data));
+      break;
+    }
+    // Big books arrive in pieces so no single message is huge.
+    case 'loadStart':
+      // msg.length is the base64 length and msg.pad the number of "=" at its end.
+      bookBytes = new Uint8Array((msg.length / 4) * 3 - msg.pad);
+      bookOffset = 0;
+      break;
+    case 'loadChunk': {
+      const bin = atob(msg.data); // each piece is a multiple of 4 characters, so it decodes on its own
+      for (let i = 0; i < bin.length; i++) bookBytes[bookOffset + i] = bin.charCodeAt(i);
+      bookOffset += bin.length;
+      break;
+    }
+    case 'loadEnd': {
+      const bytes = bookBytes;
+      bookBytes = null;
+      load({ bytes, cfi: msg.cfi, settings: msg.settings, locations: msg.locations });
+      break;
+    }
     case 'settings':
       settings = { ...settings, ...msg.settings };
       applyLayout();
       applyTheme();
+      refreshLocationsSoon();
       break;
-    case 'next': if (rendition) rendition.next(); break;
-    case 'prev': if (rendition) rendition.prev(); break;
+    case 'next': turn('next'); break;
+    case 'prev': turn('prev'); break;
     case 'goto': if (rendition) rendition.display(msg.cfi || msg.href); break;
     case 'clearSelection':
       clearSelection();
@@ -305,8 +547,8 @@ window.addEventListener('resize', () => { if (rendition) applyLayout(); });
 document.addEventListener('click', (e) => {
   if (!rendition || e.target.closest('#viewer')) return;
   const box = viewer().getBoundingClientRect();
-  if (e.clientX < box.left) { clearSelection(); rendition.prev(); post({ type: 'tap', zone: 'left' }); }
-  else if (e.clientX > box.right) { clearSelection(); rendition.next(); post({ type: 'tap', zone: 'right' }); }
+  if (e.clientX < box.left) { clearSelection(); turn('prev'); post({ type: 'tap', zone: 'left' }); }
+  else if (e.clientX > box.right) { clearSelection(); turn('next'); post({ type: 'tap', zone: 'right' }); }
   else post({ type: 'tap', zone: 'center' });
 });
 

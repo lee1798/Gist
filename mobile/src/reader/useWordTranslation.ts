@@ -31,6 +31,12 @@ export function useWordTranslation() {
     [lookup],
   );
 
+  // A word in another script (for example Tamil): say so, and do not call the server.
+  const showForeign = useCallback((word: string) => {
+    requestId.current++;
+    setState({ status: 'error', word, reason: 'foreign' });
+  }, []);
+
   const close = useCallback(() => {
     requestId.current++;
     setState({ status: 'idle' });
@@ -41,5 +47,5 @@ export function useWordTranslation() {
     if (state.status === 'error') lookup(state.word, lastSentence.current);
   }, [state, lookup]);
 
-  return { state, selectedKey, open, close, retry, isOpen: state.status !== 'idle' };
+  return { state, selectedKey, open, showForeign, close, retry, isOpen: state.status !== 'idle' };
 }

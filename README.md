@@ -27,6 +27,9 @@ Push to GitHub, create a Render Blueprint from `render.yaml`, and set the same v
 ## Install on your phone (APK)
 Option A, no computer: push to GitHub, set the `SERVER_URL` variable, then Actions > "Build APK" > Run workflow. Download the `gist-apk` file from the finished run, open it on the phone and allow "install unknown apps". Option B: `npx eas-cli build -p android --profile preview` (needs a free Expo account). Either way the first build may need fixes.
 
+## Signing key (so new APKs install over old ones)
+Once, in a Codespace terminal: `bash scripts/make-signing-key.sh`. It saves the key in your home folder (never in the project) and prints 4 values. Add them as repository secrets: `GIST_KEYSTORE_BASE64`, `GIST_KEYSTORE_PASSWORD`, `GIST_KEY_ALIAS`, `GIST_KEY_PASSWORD`. Keep a private backup of `~/gist.keystore`. Codespaces can be deleted, so copy it somewhere safe first.
+
 ## Run the app
 1. Set `extra.apiUrl` in `mobile/app.json` to your server's https address (empty means demo mode).
 2. `cd mobile && npm ci`

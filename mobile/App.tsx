@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { ImportProgress } from './src/components/ImportProgress';
+import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { Lora_400Regular } from '@expo-google-fonts/lora/400Regular';
 import { Lora_600SemiBold } from '@expo-google-fonts/lora/600SemiBold';
@@ -49,12 +51,16 @@ import { isMissingFile } from './src/library/missingFile';
 import { ThemeProvider, useTheme } from './src/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+// Keep our splash (book icon) on screen until the app has finished loading.
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const tabs: Record<TabName, IconName> = { Library: 'book', Cards: 'cards', Scan: 'scan', Account: 'user' };
 
 function LibraryTab() {
+  const { colors } = useTheme();
   const navigation = useNavigation<Nav>();
   const { books, dispatch } = useLibrary();
   const { status, dismissFailure, syncNow, forgetBook } = useSync();
@@ -62,6 +68,9 @@ function LibraryTab() {
   const [optionsFor, setOptionsFor] = useState<Book | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importStep, setImportStep] = useState(1);
+  const importCancelled = useRef(false);
 
   // `expectId` is set when the file is being supplied for a book that came from another phone.
   const importBook = async (expectId?: string) => {
@@ -70,9 +79,11 @@ function LibraryTab() {
       // '*/*' because some Android pickers grey out .epub files; the file name is checked after.
       const picked = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
       if (picked.canceled || !picked.assets?.[0]) return;
-      setNotice('Importing…');
+      importCancelled.current = false;
+      setImportStep(1);
+      setImporting(true);
       // Books without a file here do not count as already imported.
-      const out = await importEpub(picked.assets[0], books.filter((b) => b.filePath), fileDeps, { expectId });
+      const out = await importEpub(picked.assets[0], books.filter((b) => b.filePath), fileDeps, { expectId, onStep: setImportStep, isCancelled: () => importCancelled.current });
       if (out.status === 'added') {
         const reconnected = books.some((b) => b.id === out.book.id && isMissingFile(b));
         dispatch({ type: 'add', book: out.book });
@@ -83,11 +94,13 @@ function LibraryTab() {
     } catch (e) {
       const code = e instanceof ImportError ? e.code : null;
       setNotice(
-        code === 'not-epub' ? 'Please choose an EPUB file.'
+        code === 'cancelled' ? 'Cancelled. Nothing was added.'
+        : code === 'not-epub' ? 'Please choose an EPUB file.'
         : code === 'wrong-file' ? 'That is not the same file. Choose the same EPUB you imported on your other phone.'
         : 'Couldn’t open that file.',
       );
     }
+    setImporting(false);
     setTimeout(() => setNotice(null), 3500);
   };
 
@@ -108,6 +121,11 @@ function LibraryTab() {
         onScan={() => navigation.navigate('Scan')}
         onBookLongPress={setOptionsFor}
       />
+      {importing && (
+        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.bg, opacity: 0.97, alignItems: 'center', justifyContent: 'center', zIndex: 20 }}>
+          <ImportProgress step={importStep} onCancel={() => (importCancelled.current = true)} />
+        </View>
+      )}
       {notice && <Snackbar message={notice} bottom={96} />}
       {status === 'failed' && !notice && (
         <Snackbar
@@ -147,13 +165,14 @@ function CardsTab() {
 function Tabs() {
   const { colors } = useTheme();
   const { due } = useFlashcards();
+  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: colors.primaryText,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border, height: 72, paddingTop: 8, paddingBottom: 8 },
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border, height: 64 + insets.bottom, paddingTop: 8, paddingBottom: 8 + insets.bottom },
         tabBarLabelStyle: { fontFamily: 'Inter_500Medium', fontSize: 11 },
         tabBarIcon: ({ color }) => <Icon name={tabs[route.name as TabName]} color={color} />,
       })}
@@ -186,7 +205,12 @@ function Navigation() {
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navTheme = { ...base, colors: { ...base.colors, background: colors.bg, card: colors.surface, text: colors.text, border: colors.border, primary: colors.primaryText } };
 
-  if (!ready || guest === null) return null; // checking a saved login
+  const appReady = ready && guest !== null;
+  useEffect(() => {
+    if (appReady) SplashScreen.hideAsync().catch(() => undefined);
+  }, [appReady]);
+
+  if (!appReady) return null; // checking a saved login (the splash stays on screen meanwhile)
 
   return (
     <NavigationContainer theme={navTheme}>

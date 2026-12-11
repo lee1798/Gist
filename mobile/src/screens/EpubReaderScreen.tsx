@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Share, TextInput, View } from 'react-native';
+import { BackHandler, Pressable, Share, TextInput, View } from 'react-native';
+import { useKeepAwake } from 'expo-keep-awake';
+import { StatusBar } from 'expo-status-bar';
 import * as Clipboard from 'expo-clipboard';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -12,7 +14,9 @@ import { ProgressBar } from '../components/ProgressBar';
 import { Book } from '../data/sampleBooks';
 import { useFlashcards } from '../flashcards/FlashcardsProvider';
 import { todayISO } from '../flashcards/scheduler';
-import { readBookBase64 } from '../library/fileStore';
+import { BookSource, openBookSource } from '../library/fileStore';
+import { loadLocations, saveLocations, SavedLocations } from '../library/locationsStore';
+import { useReduceMotion } from '../ui/useReduceMotion';
 import { useLibrary } from '../library/LibraryProvider';
 import { RootStackParamList } from '../navigation/types';
 import { EpubView, EpubViewHandle } from '../reader/EpubView';
@@ -23,6 +27,7 @@ import { getToc, setToc } from '../reader/tocStore';
 import { toEpubSettings } from '../reader/toEpubSettings';
 import { TranslationSheet } from '../reader/TranslationSheet';
 import { useWordTranslation } from '../reader/useWordTranslation';
+import { LoadingPanel } from '../components/LoadingPanel';
 import { fonts, useTheme } from '../theme';
 import { haptics } from '../ui/haptics';
 import { readingThemes, resolveReadingTheme } from '../reader/readerSettings';
@@ -41,12 +46,17 @@ function ToolButton({ icon, label, onPress }: { icon: IconName | 'Aa'; label: st
   );
 }
 
-type Location = { cfi: string; percentage: number | null; chapter: string };
+type Location = { cfi: string; percentage: number | null; chapter: string; page?: number | null; pages?: number | null; place?: number | null; places?: number | null };
 
 /** Reads a real EPUB (epub.js in a WebView). Tap a word to translate it. */
 export function EpubReaderScreen({ route, navigation, book }: Props) {
   const { colors, scheme } = useTheme();
-  const insets = useSafeAreaInsets();
+  const realInsets = useSafeAreaInsets();
+  // Hiding the status bar can make the phone report a smaller top inset. Keep the largest one seen,
+  // so the text does not jump every time the controls appear or disappear.
+  const biggest = useRef({ top: 0, bottom: 0 });
+  biggest.current = { top: Math.max(biggest.current.top, realInsets.top), bottom: Math.max(biggest.current.bottom, realInsets.bottom) };
+  const insets = { ...realInsets, ...biggest.current };
   const { dispatch: libraryDispatch } = useLibrary();
   const { settings, patch } = useReaderSettings();
   const { addCard, hasWord } = useFlashcards();
@@ -55,7 +65,9 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
   const epub = useRef<EpubViewHandle>(null);
   const startCfi = useRef(book.lastCfi); // only used when the book first opens
 
-  const [data, setData] = useState<string | null>(null);
+  const [source, setSource] = useState<BookSource | null>(null);
+  const [savedLocations, setSavedLocations] = useState<SavedLocations | undefined>();
+  const reduceMotion = useReduceMotion();
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [loc, setLoc] = useState<Location | null>(null);
@@ -65,8 +77,12 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
 
   useEffect(() => {
     let off = false;
-    readBookBase64(book)
-      .then((d) => !off && setData(d))
+    Promise.all([openBookSource(book), loadLocations(book.id)])
+      .then(([d, saved]) => {
+        if (off) return;
+        setSavedLocations(saved);
+        setSource(d);
+      })
       .catch(() => !off && setError('Couldn’t open this book file. Try removing it and importing it again.'));
     return () => {
       off = true;
@@ -76,8 +92,8 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
 
   // Same object between renders unless something really changed, so the engine is not told again and again.
   const epubSettings = useMemo(
-    () => toEpubSettings(settings, { top: insets.top + 16, bottom: insets.bottom + 16 }, scheme),
-    [settings, insets.top, insets.bottom, scheme],
+    () => toEpubSettings(settings, { top: insets.top + 16, bottom: insets.bottom + 16 }, scheme, reduceMotion),
+    [settings, insets.top, insets.bottom, scheme, reduceMotion],
   );
   const page = readingThemes[resolveReadingTheme(settings.theme, scheme)];
 
@@ -144,7 +160,7 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
 
   const onRelocated = useCallback(
     (info: Location & { atStart: boolean; atEnd: boolean }) => {
-      setLoc({ cfi: info.cfi, percentage: info.percentage, chapter: info.chapter });
+      setLoc({ cfi: info.cfi, percentage: info.percentage, chapter: info.chapter, page: info.page, pages: info.pages, place: info.place, places: info.places });
       if (info.percentage !== null) libraryDispatch({ type: 'setProgress', id: book.id, progress: info.percentage, cfi: info.cfi, today: todayISO() });
     },
     [book.id, libraryDispatch],
@@ -157,6 +173,30 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
   }, [tr]);
 
   const anyOverlay = tr.isOpen || settingsOpen;
+
+  // Keep the screen on while reading, so it does not go dark in the middle of a page.
+  useKeepAwake();
+
+  // Android back button: first close what is open on top of the page, then leave the book.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selected) {
+        endSelection();
+        return true;
+      }
+      if (anyOverlay) {
+        closeAll();
+        return true;
+      }
+      if (controls) {
+        setControls(false);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, anyOverlay, controls, closeAll]);
 
   const progress = loc?.percentage ?? book.progress;
   const bookmarked = !!loc && ann.bookmarks.some((b) => b.bookId === book.id && b.locationKey === loc.cfi);
@@ -191,11 +231,16 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
 
   return (
     <View style={{ flex: 1, backgroundColor: page.bg }}>
-      {data ? (
+      {/* Immersive reading: the status bar hides with the controls. */}
+      <StatusBar hidden={!controls && !anyOverlay} animated />
+      {source ? (
         <EpubView
           key={settings.pageTurn}
           ref={epub}
-          base64={data}
+          base64={source.kind === 'base64' ? source.data : undefined}
+          lazy={source.kind === 'lazy' ? source : undefined}
+          savedLocations={savedLocations}
+          onLocationsReady={(v) => saveLocations(book.id, v)}
           initialCfi={startCfi.current}
           settings={epubSettings}
           onLoaded={(info) => {
@@ -210,6 +255,11 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
             setSettingsOpen(false);
             setSentence(s);
             tr.open(word, cfi, s);
+          }}
+          onForeignWord={(w) => {
+            setControls(false);
+            setSettingsOpen(false);
+            tr.showForeign(w);
           }}
           onSelected={(s) => {
             setControls(false);
@@ -228,8 +278,15 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
           onError={() => setError('This book could not be opened. The file may be damaged or protected.')}
         />
       ) : (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <AppText color="muted">Opening book…</AppText>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+          <LoadingPanel message="Opening your book…" onCancel={() => navigation.goBack()} />
+        </View>
+      )}
+
+      {/* The page engine needs a moment after the file is read; show progress instead of a blank page. */}
+      {source && !ready && (
+        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: page.bg, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+          <LoadingPanel message="Preparing your pages…" onCancel={() => navigation.goBack()} />
         </View>
       )}
 
@@ -256,6 +313,12 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
                 {loc?.chapter || book.author}
               </AppText>
               <AppText variant="caption" color="muted">
+                {loc?.place != null && loc.places
+                  ? `${loc.place + 1} / ${loc.places}`
+                  : loc?.pages && loc.pages > 1 && settings.pageTurn === 'pages'
+                    ? `Page ${loc.page} of ${loc.pages} in this chapter`
+                    : ''}
+                {(loc?.place != null && loc.places) || (loc?.pages && loc.pages > 1 && settings.pageTurn === 'pages') ? ' · ' : ''}
                 {Math.round(progress * 100)}% read
               </AppText>
             </View>
@@ -271,7 +334,7 @@ export function EpubReaderScreen({ route, navigation, book }: Props) {
       )}
 
       {selected && (
-        <View style={{ position: 'absolute', left: 16, right: 16, top: insets.top + 16, padding: 8, borderRadius: 16, backgroundColor: colors.surface, elevation: 8 }}>
+        <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 16, padding: 8, borderRadius: 16, backgroundColor: colors.surface, elevation: 8 }}>
           <TextInput accessibilityLabel="Note" placeholder="Add a note, then pick a colour" placeholderTextColor={colors.muted} value={note} onChangeText={setNote} maxLength={4000} multiline style={{ minHeight: 44, maxHeight: 100, color: colors.text, paddingHorizontal: 8 }} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
             {[
