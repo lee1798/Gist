@@ -16,7 +16,7 @@
 - Server never run against real MongoDB, Gemini, Render or email (needs the owner's accounts). `npm run check` in `server/` tests them.
 - `extra.apiUrl` in mobile/app.json is empty, so the app runs in demo mode.
 - 163 MB book (Heavenly Official's Blessing): fix WRITTEN 11 Dec (books of 16 MB or more are read in pieces from storage, images load per chapter, import hashes samples and reads metadata from the zip index). Tested only with a generated 164 MB EPUB in a headless browser and with unit tests. NOT yet tried on the phone with the real book.
-- Word-lookup shimmer, new purple icon
+- Word-lookup shimmer
 - DONE but untested on phone: "Location X of Y" for the whole book (epub.js locations, about 1200 characters each, so it is an estimate; appears after the book has been scanned), pulsing loading panel when adding and opening a book (with a hint after 10 s, respects reduce-motion), page X of Y within the chapter (Pages mode), easier swipe (shorter distance, quick flicks), purple icon (#2B1244, sparkle removed; owner can change the colour)
 - Signed builds: owner has not yet made the signing key or secrets. First signed build needs one uninstall of the old app (books are deleted).
 - Smaller APK (arm64-only is set; size not re-measured), Android 13 themed icon (optional)
@@ -34,3 +34,6 @@
 - Whole-book page numbers shown as "3 / 9756" (screen-sized pages, worked out once per book and font size, saved in documentDirectory/locations). Falls back to "Page 3 of 12 in this chapter" until ready.
 - Soft fade on page turns (taps, swipes, buttons); off when the phone's reduce-animations setting is on.
 - Import: 4 steps with progress bar and Cancel. Opening a book: Cancel button on both loading panels.
+
+## 11 Dec: install problem
+Owner saw "App isn't installed" with a later build. Suspects: arm64-only APK on a 32-bit phone (now the default is all CPU types), or an old app signed with another key (uninstall first), or a bad unzip. Not yet confirmed.
