@@ -128,13 +128,20 @@ it('types a note into the presenter', async () => {
 it('shows the loading panel until the pages are ready', async () => {
   mockModel = { ...baseModel(), ready: false };
   await show();
-  expect(screen.getByText('Preparing your pages…')).toBeTruthy();
+  expect(screen.getByLabelText('Opening book')).toBeTruthy();
 });
 
 it('shows the opening panel while the file is being read', async () => {
   mockModel = { ...baseModel(), source: null, ready: false };
   await show();
-  expect(screen.getByText('Opening your book…')).toBeTruthy();
+  expect(screen.getByLabelText('Opening book')).toBeTruthy();
+});
+
+it('hides the title bar and menu while the book opens', async () => {
+  mockModel = { ...baseModel(), ready: false, controls: true };
+  await show();
+  expect(screen.queryByLabelText('Contents')).toBeNull();
+  expect(screen.queryByLabelText('Back to library')).toBeNull();
 });
 
 it('shows the error and a way back', async () => {

@@ -6,7 +6,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { highlightColors } from '../annotations/reducer';
 import { AppText } from '../components/AppText';
 import { Icon, IconName } from '../components/Icon';
-import { LoadingPanel } from '../components/LoadingPanel';
+import { PageStripes } from '../components/PageStripes';
 import { ProgressBar } from '../components/ProgressBar';
 import { Book } from '../data/sampleBooks';
 import { RootStackParamList } from '../navigation/types';
@@ -53,7 +53,7 @@ export function EpubReaderScreen(props: Props) {
   return (
     <View style={{ flex: 1, backgroundColor: page.bg }}>
       {/* Immersive reading: the status bar hides with the controls. */}
-      <StatusBar hidden={!controls && !anyOverlay} animated />
+      <StatusBar hidden={ready && !controls && !anyOverlay} animated />
       {source ? (
         <EpubView
           key={settings.pageTurn}
@@ -75,16 +75,12 @@ export function EpubReaderScreen(props: Props) {
           onError={engine.onError}
         />
       ) : (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-          <LoadingPanel message="Opening your book…" onCancel={p.goBack} />
-        </View>
+        <PageStripes background={page.bg} />
       )}
 
       {/* The page engine needs a moment after the file is read; show progress instead of a blank page. */}
       {source && !ready && (
-        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: page.bg, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-          <LoadingPanel message="Preparing your pages…" onCancel={p.goBack} />
-        </View>
+        <PageStripes background={page.bg} />
       )}
 
       {/* The clock and battery line shows only while reading, when the bars are hidden. */}
@@ -93,7 +89,7 @@ export function EpubReaderScreen(props: Props) {
       {/* Brightness dimmer */}
       <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000', opacity: (1 - settings.brightness) * 0.6 }} />
 
-      {controls && !anyOverlay && (
+      {ready && controls && !anyOverlay && (
         <>
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 8, paddingBottom: 8, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, shadowColor: '#2A1630', shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 }}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to library" onPress={p.goBack} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
