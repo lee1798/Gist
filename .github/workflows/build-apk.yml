@@ -1,6 +1,13 @@
 # Builds an installable Android APK on GitHub and attaches it to the run.
 # Start it: GitHub repository > Actions > "Build APK" > Run workflow. Download "gist-apk" from the finished run.
-# Set the server address first: Settings > Secrets and variables > Actions > Variables > SERVER_URL.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables), all optional:
+#   SERVER_URL     address of the Gist server (empty = demo mode)
+#   SENTRY_DSN     Sentry crash-report address (empty = no crash reports are sent)
+#   SENTRY_ORG, SENTRY_PROJECT   only for readable crash stack traces (see below)
+# Repository secrets: the 4 GIST_* signing values, and optionally SENTRY_AUTH_TOKEN (uploads source maps so crash reports are readable).
+#
+# The app's versionCode is the run number of this workflow, so every build is newer than the last and installs over it.
 name: Build APK
 
 on:
@@ -11,6 +18,11 @@ on:
         type: choice
         options: [all, arm64]
         default: all
+      shrink:
+        description: 'Code shrinking (smaller APK). Set to false if the release app crashes on the phone but the problem is not in your code.'
+        type: choice
+        options: ['true', 'false']
+        default: 'true'
 
 jobs:
   apk:
@@ -21,6 +33,12 @@ jobs:
       GIST_KEY_ALIAS: ${{ secrets.GIST_KEY_ALIAS }}
       GIST_KEY_PASSWORD: ${{ secrets.GIST_KEY_PASSWORD }}
       HAS_KEY: ${{ secrets.GIST_KEYSTORE_BASE64 != '' }}
+      # Sentry's build step uploads source maps only when a token exists, and a Sentry problem never stops an APK from building.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      SENTRY_DISABLE_AUTO_UPLOAD: ${{ secrets.SENTRY_AUTH_TOKEN == '' }}
+      SENTRY_ALLOW_FAILURE: 'true'
     defaults:
       run:
         working-directory: mobile
@@ -36,9 +54,13 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
-      - name: Put the server address into the app
-        if: ${{ vars.SERVER_URL != '' }}
-        run: node -e "const f='app.json',j=require('./'+f);j.expo.extra.apiUrl='${{ vars.SERVER_URL }}';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+      - name: Put the server address, crash-report address and version code into the app
+        env:
+          SERVER_URL: ${{ vars.SERVER_URL }}
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SHRINK: ${{ inputs.shrink }}
+        run: node scripts/applyBuildEnv.js
       - name: Use our signing key (so each new APK installs over the old one)
         if: ${{ env.HAS_KEY == 'true' }}
         run: |
@@ -54,6 +76,18 @@ jobs:
           if [ "${{ inputs.abi }}" = "arm64" ]; then FLAGS="-PreactNativeArchitectures=arm64-v8a"; fi
           ./gradlew assembleRelease --no-daemon $FLAGS
         working-directory: mobile/android
+      - name: Name the APK after its version code and write a short summary
+        run: |
+          cd android/app/build/outputs/apk/release
+          for f in *.apk; do mv "$f" "gist-${{ github.run_number }}.apk"; done
+          ls -la
+          {
+            echo "### Gist build ${{ github.run_number }}"
+            echo "- versionCode: ${{ github.run_number }}"
+            echo "- CPU types: ${{ inputs.abi }}, code shrinking: ${{ inputs.shrink }}"
+            echo "- signed with our key: ${{ env.HAS_KEY }}"
+            echo "- crash reports: ${{ vars.SENTRY_DSN != '' && 'on' || 'off (SENTRY_DSN not set)' }}"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v5
         with:
           name: gist-apk

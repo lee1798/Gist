@@ -1,9 +1,16 @@
+import { eq, sql } from 'drizzle-orm';
+import { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { AnnotationState, Bookmark, Highlight } from '../annotations/reducer';
 import { Book } from '../data/sampleBooks';
 import { FlashState } from '../flashcards/reducer';
 import { Card } from '../flashcards/scheduler';
+import { defaultView, LibraryView, parseView } from '../interactors/library/view';
+import type { ReadingDay } from '../interactors/stats/summary';
 import { defaultSettings, ReaderSettings } from '../reader/readerSettings';
+import { emptyShelves, ShelvesState } from '../shelves/reducer';
 import { emptySyncState, SyncState } from '../sync/engine';
+import { createDrizzle, GistDb } from './drizzleDb';
+import * as t from './tables';
 import { SqlDb } from './types';
 
 export type LoadedData = {
@@ -11,17 +18,32 @@ export type LoadedData = {
   flash: FlashState;
   annotations: AnnotationState;
   readerSettings: ReaderSettings;
+  libraryView: LibraryView;
+  readingDays: ReadingDay[];
+  shelves: ShelvesState;
 };
 
-type BookRow = { id: string; title: string; author: string; progress: number; cover_color: string; last_read_at: string | null; file_path: string | null; cover_uri: string | null; file_hash: string | null; last_cfi: string | null };
-type CardRow = {
-  id: string; word: string; translation: string; meaning: string; sentence: string | null; book: string | null;
-  ease_factor: number; interval_days: number; repetitions: number; due_date: string; created_at: string; updated_at: string;
-};
-type BookmarkRow = { id: string; book_id: string; location_key: string; label: string; excerpt: string; created_at: string };
-type HighlightRow = { id: string; book_id: string; location_key: string; text: string; color: string; note: string | null; label: string; created_at: string };
+/** Rows per insert. SQLite allows a limited number of values in one statement (999 on some phones). */
+const MAX_VALUES_PER_STATEMENT = 900;
 
-export function createRepo(db: SqlDb) {
+async function insertRows<T extends SQLiteTable>(db: GistDb, table: T, columnCount: number, rows: T['$inferInsert'][]) {
+  const size = Math.max(1, Math.floor(MAX_VALUES_PER_STATEMENT / columnCount));
+  for (let i = 0; i < rows.length; i += size) await db.insert(table).values(rows.slice(i, i + size));
+}
+
+/** Parses a JSON setting, falling back to `fallback` when it is missing or damaged, so a bad value never crashes the app. */
+function parseJson<T>(value: string | undefined, fallback: T, read: (raw: unknown) => T): T {
+  if (value === undefined) return fallback;
+  try {
+    return read(JSON.parse(value));
+  } catch {
+    return fallback;
+  }
+}
+
+export function createRepo(sqlDb: SqlDb) {
+  const db = createDrizzle(sqlDb);
+
   // Writes run one at a time, so two saves never overlap inside a transaction.
   let queue: Promise<unknown> = Promise.resolve();
   const enqueue = (task: () => Promise<void>): Promise<void> => {
@@ -29,142 +51,130 @@ export function createRepo(db: SqlDb) {
     queue = next.catch(() => undefined);
     return next;
   };
+  /** Runs several writes as one transaction, in line with the other saves. */
+  const inTransaction = (task: () => Promise<void>) => enqueue(() => sqlDb.withTransactionAsync(task));
 
-  const replaceAll = (table: string, columns: string[], rows: (string | number | null)[][]) =>
-    enqueue(() =>
-      db.withTransactionAsync(async () => {
-        await db.runAsync(`DELETE FROM ${table}`);
-        const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
-        for (const r of rows) await db.runAsync(sql, r);
-      }),
-    );
+  const getSetting = async (key: string): Promise<string | undefined> => (await db.select({ value: t.settings.value }).from(t.settings).where(eq(t.settings.key, key)))[0]?.value;
+  const setSetting = (key: string, value: string) => db.insert(t.settings).values({ key, value }).onConflictDoUpdate({ target: t.settings.key, set: { value } });
 
   return {
     async loadAll(): Promise<LoadedData> {
-      const books = (await db.getAllAsync<BookRow>('SELECT * FROM books ORDER BY rowid')).map(
+      const rowid = sql`rowid`;
+      const books = (await db.select().from(t.books).orderBy(rowid)).map(
         (r): Book => ({
-          id: r.id, title: r.title, author: r.author, progress: r.progress, coverColor: r.cover_color,
-          ...(r.last_read_at ? { lastReadAt: r.last_read_at } : {}),
-          ...(r.file_path ? { filePath: r.file_path } : {}),
-          ...(r.cover_uri ? { coverUri: r.cover_uri } : {}),
-          ...(r.file_hash ? { fileHash: r.file_hash } : {}),
-          ...(r.last_cfi ? { lastCfi: r.last_cfi } : {}),
+          id: r.id, title: r.title, author: r.author, progress: r.progress, coverColor: r.coverColor,
+          ...(r.lastReadAt ? { lastReadAt: r.lastReadAt } : {}),
+          ...(r.filePath ? { filePath: r.filePath } : {}),
+          ...(r.coverUri ? { coverUri: r.coverUri } : {}),
+          ...(r.fileHash ? { fileHash: r.fileHash } : {}),
+          ...(r.lastCfi ? { lastCfi: r.lastCfi } : {}),
         }),
       );
-      const cards = (await db.getAllAsync<CardRow>('SELECT * FROM cards ORDER BY rowid')).map(
+      const cards = (await db.select().from(t.cards).orderBy(rowid)).map(
         (r): Card => ({
           id: r.id, word: r.word, translation: r.translation, meaning: r.meaning,
           ...(r.sentence ? { sentence: r.sentence } : {}),
           ...(r.book ? { book: r.book } : {}),
-          easeFactor: r.ease_factor, intervalDays: r.interval_days, repetitions: r.repetitions,
-          dueDate: r.due_date, createdAt: r.created_at, updatedAt: r.updated_at,
+          easeFactor: r.easeFactor, intervalDays: r.intervalDays, repetitions: r.repetitions,
+          dueDate: r.dueDate, createdAt: r.createdAt, updatedAt: r.updatedAt,
         }),
       );
-      const reviewDates = (await db.getAllAsync<{ day: string }>('SELECT day FROM review_dates ORDER BY day')).map((r) => r.day);
-      const bookmarks = (await db.getAllAsync<BookmarkRow>('SELECT * FROM bookmarks ORDER BY rowid')).map(
-        (r): Bookmark => ({ id: r.id, bookId: r.book_id, locationKey: r.location_key, label: r.label, excerpt: r.excerpt, createdAt: r.created_at }),
+      const reviewDates = (await db.select().from(t.reviewDates).orderBy(t.reviewDates.day)).map((r) => r.day);
+      const bookmarks = (await db.select().from(t.bookmarks).orderBy(rowid)).map(
+        (r): Bookmark => ({ id: r.id, bookId: r.bookId, locationKey: r.locationKey, label: r.label, excerpt: r.excerpt, createdAt: r.createdAt }),
       );
-      const highlights = (await db.getAllAsync<HighlightRow>('SELECT * FROM highlights ORDER BY rowid')).map(
+      const highlights = (await db.select().from(t.highlights).orderBy(rowid)).map(
         (r): Highlight => ({
-          id: r.id, bookId: r.book_id, locationKey: r.location_key, text: r.text, color: r.color,
+          id: r.id, bookId: r.bookId, locationKey: r.locationKey, text: r.text, color: r.color,
           ...(r.note ? { note: r.note } : {}),
-          label: r.label, createdAt: r.created_at,
+          label: r.label, createdAt: r.createdAt,
         }),
       );
-      const s = await db.getAllAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'reader'");
-      let readerSettings = defaultSettings;
-      if (s[0]) {
-        try {
-          readerSettings = { ...defaultSettings, ...JSON.parse(s[0].value) }; // new settings added later get their default
-        } catch {
-          readerSettings = defaultSettings; // damaged value: fall back instead of crashing
-        }
-      }
-      return { books, flash: { cards, reviewDates }, annotations: { bookmarks, highlights }, readerSettings };
+      const readerSettings = parseJson(await getSetting('reader'), defaultSettings, (raw) => ({ ...defaultSettings, ...(raw as object) })); // new settings added later get their default
+      const libraryView = parseJson(await getSetting('libraryView'), defaultView, parseView);
+      const readingDays = (await db.select().from(t.readingDays).orderBy(t.readingDays.day)).map((r): ReadingDay => ({ day: r.day, seconds: r.seconds, pages: r.pages }));
+
+      const shelfRows = await db.select().from(t.shelves).orderBy(t.shelves.position, t.shelves.id);
+      const links = await db.select().from(t.shelfBooks).orderBy(t.shelfBooks.position, t.shelfBooks.bookId);
+      const shelves: ShelvesState = {
+        shelves: shelfRows.map((s) => ({ id: s.id, name: s.name, bookIds: links.filter((l) => l.shelfId === s.id).map((l) => l.bookId) })),
+      };
+
+      return { books, flash: { cards, reviewDates }, annotations: { bookmarks, highlights }, readerSettings, libraryView, readingDays, shelves };
     },
 
     /** Each account has its own queue and cursor. */
     async loadSync(owner: string): Promise<SyncState> {
-      const rows = await db.getAllAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', [`sync:${owner}`]);
-      try {
-        return rows[0] ? JSON.parse(rows[0].value) : emptySyncState;
-      } catch {
-        return emptySyncState;
-      }
+      return parseJson(await getSetting(`sync:${owner}`), emptySyncState, (raw) => raw as SyncState);
     },
 
     /** Whose data is on this phone (an account email), or null when it has only guest data. */
     async loadDataOwner(): Promise<string | null> {
-      const rows = await db.getAllAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'dataOwner'");
-      return rows[0]?.value ?? null;
+      return (await getSetting('dataOwner')) ?? null;
     },
 
-    saveDataOwner: (email: string) =>
-      enqueue(async () => {
-        await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('dataOwner', ?)", [email]);
-      }),
+    saveDataOwner: (email: string) => enqueue(async () => void (await setSetting('dataOwner', email))),
 
-    deleteSync: (owner: string) =>
-      enqueue(async () => {
-        await db.runAsync('DELETE FROM settings WHERE key = ?', [`sync:${owner}`]);
-      }),
+    deleteSync: (owner: string) => enqueue(async () => void (await db.delete(t.settings).where(eq(t.settings.key, `sync:${owner}`)))),
 
-    saveSync: (owner: string, s: SyncState) =>
-      enqueue(async () => {
-        await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [`sync:${owner}`, JSON.stringify(s)]);
-      }),
+    saveSync: (owner: string, s: SyncState) => enqueue(async () => void (await setSetting(`sync:${owner}`, JSON.stringify(s)))),
 
     /** Remembers "Continue without account". */
     async loadGuest(): Promise<boolean> {
-      const rows = await db.getAllAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'guest'");
-      return rows.length > 0;
+      return (await getSetting('guest')) !== undefined;
     },
 
-    saveGuest: () =>
-      enqueue(async () => {
-        await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('guest', '1')");
-      }),
+    saveGuest: () => enqueue(async () => void (await setSetting('guest', '1'))),
 
     saveBooks: (books: Book[]) =>
-      replaceAll('books', ['id', 'title', 'author', 'progress', 'cover_color', 'last_read_at', 'file_path', 'cover_uri', 'file_hash', 'last_cfi'],
-        books.map((b) => [b.id, b.title, b.author, b.progress, b.coverColor, b.lastReadAt ?? null, b.filePath ?? null, b.coverUri ?? null, b.fileHash ?? null, b.lastCfi ?? null])),
+      inTransaction(async () => {
+        await db.delete(t.books);
+        await insertRows(db, t.books, 10, books.map((b) => ({
+          id: b.id, title: b.title, author: b.author, progress: b.progress, coverColor: b.coverColor, lastReadAt: b.lastReadAt ?? null,
+          filePath: b.filePath ?? null, coverUri: b.coverUri ?? null, fileHash: b.fileHash ?? null, lastCfi: b.lastCfi ?? null,
+        })));
+      }),
 
     saveFlash: (f: FlashState) =>
-      enqueue(() =>
-        db.withTransactionAsync(async () => {
-          await db.runAsync('DELETE FROM cards');
-          await db.runAsync('DELETE FROM review_dates');
-          for (const c of f.cards) {
-            await db.runAsync(
-              'INSERT INTO cards (id, word, translation, meaning, sentence, book, ease_factor, interval_days, repetitions, due_date, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-              [c.id, c.word, c.translation, c.meaning, c.sentence ?? null, c.book ?? null, c.easeFactor, c.intervalDays, c.repetitions, c.dueDate, c.createdAt, c.updatedAt],
-            );
-          }
-          for (const d of f.reviewDates) await db.runAsync('INSERT INTO review_dates (day) VALUES (?)', [d]);
-        }),
-      ),
+      inTransaction(async () => {
+        await db.delete(t.cards);
+        await db.delete(t.reviewDates);
+        await insertRows(db, t.cards, 12, f.cards.map((c) => ({
+          id: c.id, word: c.word, translation: c.translation, meaning: c.meaning, sentence: c.sentence ?? null, book: c.book ?? null,
+          easeFactor: c.easeFactor, intervalDays: c.intervalDays, repetitions: c.repetitions, dueDate: c.dueDate, createdAt: c.createdAt, updatedAt: c.updatedAt,
+        })));
+        await insertRows(db, t.reviewDates, 1, f.reviewDates.map((day) => ({ day })));
+      }),
 
     saveAnnotations: (a: AnnotationState) =>
-      enqueue(() =>
-        db.withTransactionAsync(async () => {
-          await db.runAsync('DELETE FROM bookmarks');
-          await db.runAsync('DELETE FROM highlights');
-          for (const b of a.bookmarks) {
-            await db.runAsync('INSERT INTO bookmarks (id, book_id, location_key, label, excerpt, created_at) VALUES (?,?,?,?,?,?)',
-              [b.id, b.bookId, b.locationKey, b.label, b.excerpt, b.createdAt]);
-          }
-          for (const h of a.highlights) {
-            await db.runAsync('INSERT INTO highlights (id, book_id, location_key, text, color, note, label, created_at) VALUES (?,?,?,?,?,?,?,?)',
-              [h.id, h.bookId, h.locationKey, h.text, h.color, h.note ?? null, h.label, h.createdAt]);
-          }
-        }),
-      ),
-
-    saveReaderSettings: (s: ReaderSettings) =>
-      enqueue(async () => {
-        await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('reader', ?)", [JSON.stringify(s)]);
+      inTransaction(async () => {
+        await db.delete(t.bookmarks);
+        await db.delete(t.highlights);
+        await insertRows(db, t.bookmarks, 6, a.bookmarks.map((b) => ({ id: b.id, bookId: b.bookId, locationKey: b.locationKey, label: b.label, excerpt: b.excerpt, createdAt: b.createdAt })));
+        await insertRows(db, t.highlights, 8, a.highlights.map((h) => ({
+          id: h.id, bookId: h.bookId, locationKey: h.locationKey, text: h.text, color: h.color, note: h.note ?? null, label: h.label, createdAt: h.createdAt,
+        })));
       }),
+
+    saveReadingDays: (days: ReadingDay[]) =>
+      inTransaction(async () => {
+        await db.delete(t.readingDays);
+        await insertRows(db, t.readingDays, 3, days.map((d) => ({ day: d.day, seconds: d.seconds, pages: d.pages })));
+      }),
+
+    saveShelves: (state: ShelvesState) =>
+      inTransaction(async () => {
+        await db.delete(t.shelves);
+        await db.delete(t.shelfBooks);
+        await insertRows(db, t.shelves, 3, state.shelves.map((s, position) => ({ id: s.id, name: s.name, position })));
+        await insertRows(db, t.shelfBooks, 3, state.shelves.flatMap((s) => s.bookIds.map((bookId, position) => ({ shelfId: s.id, bookId, position }))));
+      }),
+
+    saveLibraryView: (v: LibraryView) => enqueue(async () => void (await setSetting('libraryView', JSON.stringify(v)))),
+
+    saveReaderSettings: (s: ReaderSettings) => enqueue(async () => void (await setSetting('reader', JSON.stringify(s)))),
   };
 }
 
 export type Repo = ReturnType<typeof createRepo>;
+export { emptyShelves };

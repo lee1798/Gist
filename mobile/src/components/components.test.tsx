@@ -28,3 +28,11 @@ it('TextField shows its error and passes typing on', async () => {
   await fireEvent.changeText(screen.getByLabelText('Email'), 'a@b.com');
   expect(onChangeText).toHaveBeenCalledWith('a@b.com');
 });
+
+it('Button ignores taps while disabled', async () => {
+  const onPress = jest.fn();
+  await wrap(<Button label="Back up now" onPress={onPress} disabled />);
+  await fireEvent.press(screen.getByText('Back up now'));
+  expect(onPress).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Back up now').props.accessibilityState).toMatchObject({ disabled: true });
+});

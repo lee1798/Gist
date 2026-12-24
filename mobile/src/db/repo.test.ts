@@ -3,6 +3,7 @@ import { createRepo } from './repo';
 import { getVersion, migrate, migrations } from './schema';
 import { SqlDb, SqlValue } from './types';
 import { Card } from '../flashcards/scheduler';
+import { defaultView } from '../interactors/library/view';
 import { defaultSettings } from '../reader/readerSettings';
 
 /** Real SQL in memory, shaped like expo-sqlite, so the tests use the same queries as the app. */
@@ -64,6 +65,9 @@ describe('repo', () => {
     expect(d.flash).toEqual({ cards: [], reviewDates: [] });
     expect(d.annotations).toEqual({ bookmarks: [], highlights: [] });
     expect(d.readerSettings).toEqual(defaultSettings);
+    expect(d.libraryView).toEqual(defaultView);
+    expect(d.readingDays).toEqual([]);
+    expect(d.shelves).toEqual({ shelves: [] });
   });
 
   it('saves and loads books, keeping order and the optional date', async () => {
@@ -136,6 +140,98 @@ describe('repo', () => {
     expect((await repo.loadAll()).readerSettings).toMatchObject({ align: 'justify', size: 0.8, font: defaultSettings.font });
     await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('reader', ?)", [JSON.stringify({ align: 'justify' })]);
     expect((await repo.loadAll()).readerSettings).toEqual({ ...defaultSettings, align: 'justify' });
+  });
+
+  it('saves and loads shelves with their books, in order', async () => {
+    const { repo } = await setup();
+    const state = { shelves: [{ id: 's2', name: 'To read', bookIds: ['b3', 'b1'] }, { id: 's1', name: 'Tamil', bookIds: [] }, { id: 's3', name: 'Finished', bookIds: ['b1'] }] };
+    await repo.saveShelves(state);
+    expect((await repo.loadAll()).shelves).toEqual(state); // shelf order and each shelf's book order are kept
+  });
+
+  it('replaces shelves when saved again, and can save none', async () => {
+    const { repo } = await setup();
+    await repo.saveShelves({ shelves: [{ id: 's1', name: 'Tamil', bookIds: ['b1', 'b2'] }] });
+    await repo.saveShelves({ shelves: [{ id: 's1', name: 'Tamil books', bookIds: ['b2'] }] });
+    expect((await repo.loadAll()).shelves).toEqual({ shelves: [{ id: 's1', name: 'Tamil books', bookIds: ['b2'] }] });
+    await repo.saveShelves({ shelves: [] });
+    expect((await repo.loadAll()).shelves).toEqual({ shelves: [] });
+  });
+
+  it('saves a big library in pieces without hitting the limit on values per statement', async () => {
+    const { repo } = await setup();
+    const cards = Array.from({ length: 3500 }, (_, i) => ({ id: `c${i}`, word: `word${i}`, translation: 't', meaning: 'm', easeFactor: 2.5, intervalDays: 1, repetitions: 0, dueDate: '2026-12-16', createdAt: '2026-12-01', updatedAt: '2026-12-01' }));
+    const days = Array.from({ length: 3000 }, (_, i) => `2020-01-01#${String(i).padStart(4, '0')}`);
+    await repo.saveFlash({ cards, reviewDates: days });
+    const d = await repo.loadAll();
+    expect(d.flash.cards).toHaveLength(3500);
+    expect(d.flash.cards[3499].word).toBe("word3499");
+    expect(d.flash.reviewDates).toHaveLength(3000);
+    const highlights = Array.from({ length: 1500 }, (_, i) => ({ id: `h${i}`, bookId: 'b', locationKey: `k${i}`, text: 'x', color: 'c', label: 'l', createdAt: '2026-12-01' }));
+    await repo.saveAnnotations({ bookmarks: [], highlights });
+    expect((await repo.loadAll()).annotations.highlights).toHaveLength(1500);
+  });
+
+  it('keeps data if a save fails half way (the old rows are still there)', async () => {
+    const { repo } = await setup();
+    await repo.saveShelves({ shelves: [{ id: 's1', name: 'Keep me', bookIds: ['b1'] }] });
+    // two shelves with the same id break the primary key part way through the save
+    await expect(repo.saveShelves({ shelves: [{ id: 'dup', name: 'A', bookIds: [] }, { id: 'dup', name: 'B', bookIds: [] }] })).rejects.toBeTruthy();
+    expect((await repo.loadAll()).shelves).toEqual({ shelves: [{ id: 's1', name: 'Keep me', bookIds: ['b1'] }] });
+    // and later saves still work
+    await repo.saveShelves({ shelves: [] });
+    expect((await repo.loadAll()).shelves).toEqual({ shelves: [] });
+  });
+
+  it('saves and loads reading days in order, and saving again replaces them', async () => {
+    const { repo } = await setup();
+    await repo.saveReadingDays([{ day: '2026-12-16', seconds: 300, pages: 7 }, { day: '2026-12-10', seconds: 60, pages: 1 }]);
+    expect((await repo.loadAll()).readingDays).toEqual([{ day: '2026-12-10', seconds: 60, pages: 1 }, { day: '2026-12-16', seconds: 300, pages: 7 }]);
+    await repo.saveReadingDays([{ day: '2026-12-16', seconds: 360, pages: 8 }]);
+    expect((await repo.loadAll()).readingDays).toEqual([{ day: '2026-12-16', seconds: 360, pages: 8 }]);
+    await repo.saveReadingDays([]);
+    expect((await repo.loadAll()).readingDays).toEqual([]);
+  });
+
+  it('adds the reading and shelf tables to an older database without touching its data', async () => {
+    const db = memoryDb();
+    for (const m of migrations.slice(0, 3)) await db.execAsync(m);
+    await db.execAsync('PRAGMA user_version = 3');
+    await db.runAsync("INSERT INTO books (id, title, author, progress, cover_color) VALUES ('b', 'Tea', 'A', 0.5, '#000')");
+    await migrate(db);
+    expect(await getVersion(db)).toBe(migrations.length);
+    const repo = createRepo(db);
+    const d = await repo.loadAll();
+    expect(d.books.map((b) => b.id)).toEqual(['b']);
+    expect(d.readingDays).toEqual([]);
+    expect(d.shelves).toEqual({ shelves: [] });
+  });
+
+  it('saves and loads the library sort and filter', async () => {
+    const { repo } = await setup();
+    await repo.saveLibraryView({ sort: 'author', filter: 'finished', shelf: null });
+    expect((await repo.loadAll()).libraryView).toEqual({ sort: 'author', filter: 'finished', shelf: null });
+    await repo.saveLibraryView({ sort: 'title', filter: 'all', shelf: null }); // saving again replaces it
+    expect((await repo.loadAll()).libraryView).toEqual({ sort: 'title', filter: 'all', shelf: null });
+  });
+
+  it('fills in a missing or unknown part of the saved library view, and survives damage', async () => {
+    const { db, repo } = await setup();
+    await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('libraryView', ?)", [JSON.stringify({ sort: 'title' })]);
+    expect((await repo.loadAll()).libraryView).toEqual({ sort: 'title', filter: 'all', shelf: null });
+    await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('libraryView', ?)", [JSON.stringify({ sort: 'banana', filter: 'reading', shelf: null })]);
+    expect((await repo.loadAll()).libraryView).toEqual({ sort: 'recent', filter: 'reading', shelf: null });
+    await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('libraryView', ?)", ['{not json']);
+    expect((await repo.loadAll()).libraryView).toEqual(defaultView);
+  });
+
+  it('gives settings saved before page animation existed the original fade', async () => {
+    const { db, repo } = await setup();
+    const { pageAnimation: _gone, ...old } = defaultSettings;
+    await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('reader', ?)", [JSON.stringify({ ...old, theme: 'sepia' })]);
+    const loaded = (await repo.loadAll()).readerSettings;
+    expect(loaded.theme).toBe('sepia');
+    expect(loaded.pageAnimation).toBe('fade');
   });
 
   it('falls back to defaults when the saved settings are damaged', async () => {

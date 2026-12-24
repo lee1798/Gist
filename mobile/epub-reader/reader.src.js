@@ -1,6 +1,7 @@
 import ePub from 'epubjs';
 import { openLazyZip } from '../src/library/lazyZip';
 import lora from '@expo-google-fonts/lora/400Regular/Lora_400Regular.ttf';
+import { turnPlan } from './pageTurn';
 
 // The WebView cannot see the app's fonts, so Lora is built into this page.
 const fontCss = `@font-face{font-family:'Lora';src:url(${lora}) format('truetype')}`;
@@ -49,25 +50,42 @@ let settings = {
   insetBottom: 0,
   highlight: '#E8588A',
   reduceMotion: false,
+  pageAnimation: 'fade',
 };
 
 const viewer = () => document.getElementById('viewer');
 
-// Page turns fade softly (skipped when the phone's "reduce animations" setting is on).
+// How a page turn looks is chosen in the settings (slide, fade or none); see pageTurn.js. The phone's "reduce animations" setting turns it off.
 async function turn(dir) {
   if (!rendition) return;
   const el = viewer();
-  if (settings.reduceMotion) {
-    if (dir === 'next') rendition.next(); else rendition.prev();
+  const plan = turnPlan(settings.pageAnimation, settings.reduceMotion, dir);
+  const go = async () => { try { await (dir === 'next' ? rendition.next() : rendition.prev()); } catch (e) {} };
+  if (plan.kind === 'none') {
+    go();
     return;
   }
-  el.style.transition = 'opacity 70ms ease-out';
-  el.style.opacity = '0.2';
-  try { await (dir === 'next' ? rendition.next() : rendition.prev()); } catch (e) {}
-  requestAnimationFrame(() => {
-    el.style.transition = 'opacity 150ms ease-in';
-    el.style.opacity = '1';
-  });
+  if (plan.kind === 'fade') {
+    el.style.transition = `opacity ${plan.outMs}ms ease-out`;
+    el.style.opacity = String(plan.dimTo);
+    await go();
+    requestAnimationFrame(() => {
+      el.style.transition = `opacity ${plan.inMs}ms ease-in`;
+      el.style.opacity = '1';
+    });
+    return;
+  }
+  // slide
+  el.style.transition = `transform ${plan.outMs}ms ease-in, opacity ${plan.outMs}ms ease-in`;
+  el.style.transform = `translateX(${plan.sign * plan.offsetPx}px)`;
+  el.style.opacity = String(plan.dimTo);
+  await go();
+  el.style.transition = 'none';
+  el.style.transform = `translateX(${-plan.sign * plan.offsetPx}px)`;
+  void el.offsetWidth; // let the browser register the new start position before animating
+  el.style.transition = `transform ${plan.inMs}ms ease-out, opacity ${plan.inMs}ms ease-out`;
+  el.style.transform = 'translateX(0)';
+  el.style.opacity = '1';
 }
 
 // Whole-book page numbers ("3 / 9756"): the book is cut into screen-sized pieces once per font size and layout.

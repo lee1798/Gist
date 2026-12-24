@@ -14,6 +14,10 @@ export type ReaderSettings = {
   brightness: number; // 0..1
   align: 'left' | 'justify';
   pageTurn: 'pages' | 'scroll';
+  /** How a page turn looks in Pages mode. */
+  pageAnimation: 'slide' | 'fade' | 'none';
+  /** Show the time and battery level at the foot of the page while reading. */
+  statusLine: boolean;
   orientation: 'auto' | 'portrait' | 'landscape';
 };
 
@@ -26,6 +30,8 @@ export const defaultSettings: ReaderSettings = {
   brightness: 1,
   align: 'left',
   pageTurn: 'pages',
+  pageAnimation: 'fade', // the look the reader had before this was a choice
+  statusLine: false, // off until the reader asks for it
   orientation: 'auto',
 };
 

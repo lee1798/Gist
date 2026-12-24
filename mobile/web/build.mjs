@@ -27,6 +27,8 @@ await build({
     '@react-native-ml-kit/text-recognition': './web/stubs/ml-kit.js',
     'expo-image-picker': './web/stubs/expo-image-picker.js',
     'expo-haptics': './web/stubs/expo-haptics.js',
+    '@sentry/react-native': './web/stubs/sentry.js',
+    'expo-battery': './web/stubs/battery.js',
   },
   logLevel: 'error',
 });

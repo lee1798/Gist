@@ -39,10 +39,21 @@
           }
         }
       ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ],
+      "@sentry/react-native/expo",
       "./plugins/withReleaseSigning"
     ],
     "extra": {
-      "apiUrl": ""
+      "apiUrl": "",
+      "sentryDsn": ""
     }
   }
 }

@@ -70,9 +70,10 @@ type OptionsProps = {
   onClose: () => void;
   onMarkFinished: (b: Book) => void;
   onRemove: (b: Book) => void;
+  onShelves: (b: Book) => void;
 };
 
-export function BookOptionsSheet({ book, onClose, onMarkFinished, onRemove }: OptionsProps) {
+export function BookOptionsSheet({ book, onClose, onMarkFinished, onRemove, onShelves }: OptionsProps) {
   const { colors } = useTheme();
   const [view, setView] = useState<'menu' | 'details' | 'confirm'>('menu');
   const close = () => {
@@ -98,7 +99,7 @@ export function BookOptionsSheet({ book, onClose, onMarkFinished, onRemove }: Op
       {view === 'menu' && (
         <>
           <SheetRow icon="info" label="Book details" onPress={() => setView('details')} />
-          <SheetRow icon="shelf" label="Add to shelf" subtitle="Shelves are coming soon" onPress={() => {}} />
+          <SheetRow icon="shelf" label="Shelves" onPress={() => onShelves(book)} />
           <SheetRow icon="check" label="Mark as finished" onPress={() => { onMarkFinished(book); close(); }} />
           <SheetRow
             icon="share"

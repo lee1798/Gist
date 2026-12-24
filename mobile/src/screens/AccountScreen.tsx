@@ -7,6 +7,7 @@ import { api, serverConfigured } from '../api/session';
 import { useRepo } from '../db/RepoContext';
 import { emptySyncState } from '../sync/engine';
 import { useAuth } from '../auth/AuthProvider';
+import { useAnnotations } from '../annotations/AnnotationsProvider';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
@@ -42,6 +43,7 @@ export function AccountScreen() {
   const { email, signedIn, signOut } = useAuth();
   const { status, lastSyncedAt, syncNow } = useSync();
   const { settings, patch } = useReaderSettings();
+  const { state: notes } = useAnnotations();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const repo = useRepo();
@@ -112,6 +114,10 @@ export function AccountScreen() {
           <Row label="Text alignment" value={settings.align === 'left' ? 'Left' : 'Justify'} onPress={() => patch({ align: settings.align === 'left' ? 'justify' : 'left' })} />
           <Row label="Appearance" value={modeLabel[mode]} onPress={() => setMode(nextMode[mode])} />
           <Row label="Daily translations" value={signedIn ? 'Unlimited' : '30 per day'} />
+          <Row label="Shelves" value="" onPress={() => navigation.navigate('Shelves')} />
+          <Row label="Reading statistics" value="" onPress={() => navigation.navigate('Stats')} />
+          <Row label="Quotes" value={String(notes.highlights.length)} onPress={() => navigation.navigate('Quotes')} />
+          <Row label="Backup and restore" value="" onPress={() => navigation.navigate('Backup')} />
         </View>
 
         {signedIn && (

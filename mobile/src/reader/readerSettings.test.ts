@@ -22,3 +22,11 @@ describe('size helpers', () => {
     expect(lineHeightFor(20, 1)).toBe(40);
   });
 });
+
+describe('page animation', () => {
+  it('starts as the fade the reader always had', () => expect(defaultSettings.pageAnimation).toBe('fade'));
+});
+
+describe('clock and battery line', () => {
+  it('is off until the reader turns it on', () => expect(defaultSettings.statusLine).toBe(false));
+});

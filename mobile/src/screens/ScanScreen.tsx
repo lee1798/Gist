@@ -1,40 +1,31 @@
-import React, { useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as ImagePicker from 'expo-image-picker';
+import React from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { CameraView } from 'expo-camera';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
-import { useFlashcards } from '../flashcards/FlashcardsProvider';
+import { permissionButtonLabel, permissionMessage } from '../interactors/scan/scan';
 import { RootStackParamList } from '../navigation/types';
+import { useScanPresenter } from '../presenters/useScanPresenter';
 import { ReaderText } from '../reader/ReaderText';
 import { TranslationSheet } from '../reader/TranslationSheet';
-import { useWordTranslation } from '../reader/useWordTranslation';
-import { recognizeText } from '../services/ocr';
 import { fonts, useTheme } from '../theme';
-import { haptics } from '../ui/haptics';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Scan'>;
-type Phase = 'camera' | 'processing' | 'result' | 'error';
 
 const DARK = '#0F0712';
 
+/** Scan a printed page, read its text, and tap words to translate. This file only draws; the logic is in useScanPresenter. */
 export function ScanScreen({ navigation }: Props) {
   const { colors } = useTheme();
-  const [permission, requestPermission] = useCameraPermissions();
-  const camera = useRef<CameraView>(null);
-  const [phase, setPhase] = useState<Phase>('camera');
-  const [paragraphs, setParagraphs] = useState<string[]>([]);
-  const [torch, setTorch] = useState(false);
-  const tr = useWordTranslation();
-  const { addCard, hasWord } = useFlashcards();
+  const p = useScanPresenter(navigation);
+  const tr = p.translation;
 
-  if (!permission) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (p.view === 'loading') return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 
-  if (!permission.granted) {
-    const blocked = !permission.canAskAgain;
+  if (p.view === 'ask' || p.view === 'blocked') {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, padding: 24, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
         <View style={{ width: 96, height: 96, borderRadius: 48, backgroundColor: colors.tint, alignItems: 'center', justifyContent: 'center', marginBottom: 8 }}>
@@ -44,11 +35,11 @@ export function ScanScreen({ navigation }: Props) {
           Allow camera access
         </AppText>
         <AppText color="muted" style={{ textAlign: 'center', maxWidth: 300 }}>
-          {blocked ? 'Camera access is turned off. Turn it on in your phone settings to scan pages.' : 'Gist uses the camera only to read text from a printed page. Photos stay on your phone.'}
+          {permissionMessage(p.view)}
         </AppText>
         <View style={{ alignSelf: 'stretch', gap: 8, marginTop: 8, alignItems: 'center' }}>
-          <Button label={blocked ? 'Open settings' : 'Allow camera'} onPress={() => (blocked ? Linking.openSettings() : requestPermission())} style={{ alignSelf: 'stretch' }} />
-          <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Button label={permissionButtonLabel(p.view)} onPress={p.onPermissionPress} style={{ alignSelf: 'stretch' }} />
+          <Pressable accessibilityRole="button" onPress={p.close} style={{ minHeight: 44, justifyContent: 'center' }}>
             <AppText color="primaryText" style={{ fontFamily: fonts.sansMedium, fontSize: 14 }}>
               Not now
             </AppText>
@@ -57,41 +48,6 @@ export function ScanScreen({ navigation }: Props) {
       </SafeAreaView>
     );
   }
-
-  const readImage = async (uri: string) => {
-    setPhase('processing');
-    try {
-      const result = await recognizeText(uri);
-      if (!result.length) throw new Error('NO_TEXT');
-      setParagraphs(result);
-      setPhase('result');
-    } catch {
-      setPhase('error');
-    }
-  };
-
-  const capture = async () => {
-    if (!camera.current) return;
-    try {
-      const pic = await camera.current.takePictureAsync({ quality: 0.6 });
-      await readImage(pic.uri);
-    } catch {
-      setPhase('error');
-    }
-  };
-
-  const pickFromGallery = async () => {
-    // The system photo picker needs no storage permission.
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (picked.canceled || !picked.assets?.length) return;
-    await readImage(picked.assets[0].uri);
-  };
-
-  const retake = () => {
-    tr.close();
-    setParagraphs([]);
-    setPhase('camera');
-  };
 
   const topBar = (title: string, right: React.ReactNode, onLeft: () => void, leftIcon: 'close' | 'back' = 'close') => (
     <View style={{ height: 56, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -105,10 +61,10 @@ export function ScanScreen({ navigation }: Props) {
     </View>
   );
 
-  if (phase === 'error') {
+  if (p.phase === 'error') {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: DARK }}>
-        {topBar('Scan a page', null, () => navigation.goBack())}
+        {topBar('Scan a page', null, p.close)}
         <View style={{ flex: 1, padding: 24, justifyContent: 'center' }}>
           <View style={{ padding: 24, gap: 12, alignItems: 'center', borderRadius: 20, backgroundColor: colors.surface }}>
             <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.rating.again.bg, alignItems: 'center', justifyContent: 'center' }}>
@@ -123,32 +79,30 @@ export function ScanScreen({ navigation }: Props) {
             <AppText color="muted" style={{ alignSelf: 'stretch', lineHeight: 24 }}>
               {'• Use bright, even light\n• Hold the phone steady\n• Keep the page flat and fully in view'}
             </AppText>
-            <Button label="Retake photo" onPress={retake} style={{ alignSelf: 'stretch', marginTop: 4 }} />
+            <Button label="Retake photo" onPress={p.retake} style={{ alignSelf: 'stretch', marginTop: 4 }} />
           </View>
         </View>
       </SafeAreaView>
     );
   }
 
-  if (phase === 'result') {
-    const words = paragraphs.join(' ').split(/\s+/).filter(Boolean).length;
-    const saved = tr.state.status === 'ok' && hasWord(tr.state.data.word);
+  if (p.phase === 'result') {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: DARK }}>
         {topBar(
           'Scanned page',
-          <Pressable accessibilityRole="button" accessibilityLabel="Retake" onPress={retake} style={{ height: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: '#8E7A96', alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Retake" onPress={p.retake} style={{ height: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: '#8E7A96', alignItems: 'center', justifyContent: 'center' }}>
             <AppText variant="label" style={{ color: '#FFFFFF', fontSize: 14 }}>
               Retake
             </AppText>
           </Pressable>,
-          retake,
+          p.retake,
           'back',
         )}
         <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 260 }}>
           <Pressable accessible={false} onPress={tr.close} style={{ padding: 24, borderRadius: 6, backgroundColor: '#FAF5F8' }}>
             <ReaderText
-              paragraphs={paragraphs}
+              paragraphs={p.paragraphs}
               fontFamily={fonts.serif}
               fontSize={18}
               lineHeight={32}
@@ -164,20 +118,15 @@ export function ScanScreen({ navigation }: Props) {
         {tr.isOpen ? (
           <TranslationSheet
             state={tr.state}
-            saved={saved}
+            saved={p.saved}
             onClose={tr.close}
             onRetry={tr.retry}
-            onSave={() => {
-              if (tr.state.status === 'ok') {
-                haptics.success();
-                addCard({ word: tr.state.data.word, translation: tr.state.data.translation, meaning: tr.state.data.meaning, book: 'Scanned page' });
-              }
-            }}
+            onSave={p.saveCard}
           />
         ) : (
           <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 24, backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
             <AppText variant="caption" color="muted" accessibilityLiveRegion="polite">
-              {words} words found. Tap any word to translate.
+              {p.wordsFound}
             </AppText>
           </View>
         )}
@@ -189,19 +138,19 @@ export function ScanScreen({ navigation }: Props) {
     <SafeAreaView style={{ flex: 1, backgroundColor: DARK }}>
       {topBar(
         'Scan a page',
-        <Pressable accessibilityRole="button" accessibilityLabel={torch ? 'Turn flash off' : 'Turn flash on'} onPress={() => setTorch((t) => !t)} style={{ minHeight: 44, justifyContent: 'center' }}>
-          <AppText variant="label" style={{ color: torch ? '#F9B4CC' : '#FFFFFF', fontSize: 14 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={p.torch ? 'Turn flash off' : 'Turn flash on'} onPress={p.toggleTorch} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <AppText variant="label" style={{ color: p.torch ? '#F9B4CC' : '#FFFFFF', fontSize: 14 }}>
             Flash
           </AppText>
         </Pressable>,
-        () => navigation.goBack(),
+        p.close,
       )}
       <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: 8, gap: 14 }}>
         <View style={{ flex: 1, borderRadius: 16, borderWidth: 2, borderColor: '#FFFFFF', overflow: 'hidden', backgroundColor: '#1D1322' }}>
-          <CameraView ref={camera} style={{ flex: 1 }} facing="back" enableTorch={torch} />
+          <CameraView ref={p.camera} style={{ flex: 1 }} facing="back" enableTorch={p.torch} />
         </View>
         <AppText variant="caption" style={{ color: '#E9DDF0', textAlign: 'center' }}>
-          {phase === 'processing' ? 'Reading the page…' : 'Fit the page inside the frame'}
+          {p.hint}
         </AppText>
       </View>
       <View style={{ paddingVertical: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
@@ -209,9 +158,9 @@ export function ScanScreen({ navigation }: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Choose a photo from your gallery"
-            disabled={phase === 'processing'}
-            onPress={pickFromGallery}
-            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: phase === 'processing' ? 0.5 : 1 }}
+            disabled={p.processing}
+            onPress={p.pickFromGallery}
+            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: p.processing ? 0.5 : 1 }}
           >
             <AppText variant="label" style={{ color: '#FFFFFF', fontSize: 14 }}>
               Gallery
@@ -221,10 +170,10 @@ export function ScanScreen({ navigation }: Props) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Take photo"
-          accessibilityState={{ disabled: phase === 'processing' }}
-          disabled={phase === 'processing'}
-          onPress={capture}
-          style={{ width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: phase === 'processing' ? 0.5 : 1 }}
+          accessibilityState={{ disabled: p.processing }}
+          disabled={p.processing}
+          onPress={p.capture}
+          style={{ width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: p.processing ? 0.5 : 1 }}
         >
           <View style={{ width: 58, height: 58, borderRadius: 29, backgroundColor: '#FFFFFF' }} />
         </Pressable>

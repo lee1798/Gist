@@ -55,6 +55,18 @@ export const migrations: string[] = [
   `,
   // v3: resume reading where you stopped
   `ALTER TABLE books ADD COLUMN last_cfi TEXT;`,
+  // v4: reading time and pages per day, for the statistics screen
+  `CREATE TABLE reading_days (day TEXT PRIMARY KEY NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, pages INTEGER NOT NULL DEFAULT 0);`,
+  // v5: shelves (named groups of books). A book can be on several shelves.
+  `
+  CREATE TABLE shelves (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE shelf_books (
+    shelf_id TEXT NOT NULL,
+    book_id TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (shelf_id, book_id)
+  );
+  `,
 ];
 
 export async function getVersion(db: SqlDb): Promise<number> {

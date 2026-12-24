@@ -8,9 +8,11 @@ type Props = {
   onPress: () => void;
   variant?: 'primary' | 'secondary';
   style?: StyleProp<ViewStyle>;
+  /** Greyed out and ignores taps. */
+  disabled?: boolean;
 };
 
-export function Button({ label, onPress, variant = 'primary', style }: Props) {
+export function Button({ label, onPress, variant = 'primary', style, disabled = false }: Props) {
   const { colors } = useTheme();
   const primary = variant === 'primary';
   return (
@@ -18,6 +20,8 @@ export function Button({ label, onPress, variant = 'primary', style }: Props) {
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
       style={({ pressed }) => [
         {
           height: 48,
@@ -28,7 +32,7 @@ export function Button({ label, onPress, variant = 'primary', style }: Props) {
           backgroundColor: primary ? colors.primary : colors.surface,
           borderWidth: primary ? 0 : 1,
           borderColor: colors.hair,
-          opacity: pressed ? 0.85 : 1,
+          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
         },
         style,
       ]}

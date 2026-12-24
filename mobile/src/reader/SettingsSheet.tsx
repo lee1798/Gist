@@ -111,6 +111,37 @@ export function SettingsSheet({ settings, onChange, onOpenFonts }: Props) {
           ]}
         />
 
+        {settings.pageTurn === 'pages' && (
+          <>
+            <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
+              Page animation
+            </AppText>
+            <SegmentedControl
+              label="Page animation"
+              value={settings.pageAnimation}
+              onChange={(pageAnimation) => onChange({ pageAnimation })}
+              options={[
+                { label: 'Slide', value: 'slide' },
+                { label: 'Fade', value: 'fade' },
+                { label: 'None', value: 'none' },
+              ]}
+            />
+          </>
+        )}
+
+        <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
+          Clock and battery
+        </AppText>
+        <SegmentedControl
+          label="Clock and battery"
+          value={settings.statusLine ? 'on' : 'off'}
+          onChange={(v) => onChange({ statusLine: v === 'on' })}
+          options={[
+            { label: 'Off', value: 'off' },
+            { label: 'On', value: 'on' },
+          ]}
+        />
+
         <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
           Orientation
         </AppText>

@@ -17,5 +17,6 @@ export function toEpubSettings(s: ReaderSettings, insets: { top: number; bottom:
     insetBottom: insets.bottom,
     highlight: '#E8588A',
     reduceMotion,
+    pageAnimation: s.pageAnimation,
   };
 }

@@ -27,6 +27,12 @@ Push to GitHub, create a Render Blueprint from `render.yaml`, and set the same v
 ## Install on your phone (APK)
 Option A, no computer: push to GitHub, set the `SERVER_URL` variable, then Actions > "Build APK" > Run workflow. Download the `gist-apk` file from the finished run, open it on the phone and allow "install unknown apps". Option B: `npx eas-cli build -p android --profile preview` (needs a free Expo account). Either way the first build may need fixes.
 
+## Crash reports (Sentry, optional)
+Gist sends crash reports only, with no user information, no usage tracking and no ads. Make a free Sentry project (React Native), copy its DSN, and add it as the repository variable `SENTRY_DSN`. Without it nothing is sent. For readable stack traces also add the variables `SENTRY_ORG` and `SENTRY_PROJECT` and the secret `SENTRY_AUTH_TOKEN`; without the token the build skips the source-map upload and still succeeds.
+
+## Version numbers
+`versionCode` is the run number of the Build APK workflow, so every build is newer than the last and installs over it. The APK is named `gist-<run number>.apk`. `shrink` (default true) turns code shrinking on or off.
+
 ## Signing key (so new APKs install over old ones)
 Once, in a Codespace terminal: `bash scripts/make-signing-key.sh`. It saves the key in your home folder (never in the project) and prints 4 values. Add them as repository secrets: `GIST_KEYSTORE_BASE64`, `GIST_KEYSTORE_PASSWORD`, `GIST_KEY_ALIAS`, `GIST_KEY_PASSWORD`. Keep a private backup of `~/gist.keystore`. Codespaces can be deleted, so copy it somewhere safe first.
 

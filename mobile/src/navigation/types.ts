@@ -14,4 +14,8 @@ export type RootStackParamList = {
   Notes: { bookId: string };
   LibrarySearch: undefined;
   Scan: undefined;
+  Backup: undefined;
+  Quotes: undefined;
+  Stats: undefined;
+  Shelves: undefined;
 };
