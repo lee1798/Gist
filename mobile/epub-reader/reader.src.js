@@ -718,6 +718,9 @@ window.__fromRN = function (msg) {
       break;
     case 'next': turn('next'); break;
     case 'prev': turn('prev'); break;
+    case 'gotoPlace':
+      if (rendition && locationsReady()) rendition.display(book.locations.cfiFromLocation(msg.place));
+      break;
     case 'goto': if (rendition) rendition.display(msg.cfi || msg.href); break;
     case 'clearSelection':
       clearSelection();

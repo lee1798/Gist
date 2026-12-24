@@ -38,7 +38,7 @@ let backHandler: (() => boolean) | undefined;
 async function setup() {
   const view = await renderHook(() => useReaderPresenter({ route, navigation: nav, book } as never));
   await waitFor(() => expect(view.result.current.source).not.toBeNull());
-  const engine = { clearSelection: jest.fn(), showHighlights: jest.fn(), goTo: jest.fn(), search: jest.fn(), cancelSearch: jest.fn(), next: jest.fn(), prev: jest.fn() };
+  const engine = { clearSelection: jest.fn(), showHighlights: jest.fn(), goToPlace: jest.fn(), goTo: jest.fn(), search: jest.fn(), cancelSearch: jest.fn(), next: jest.fn(), prev: jest.fn() };
   view.result.current.epub.current = engine;
   return { ...view, engine };
 }

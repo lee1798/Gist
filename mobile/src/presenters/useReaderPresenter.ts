@@ -78,7 +78,7 @@ export function useReaderPresenter({ route, navigation, book }: Screen & { book:
 
   // Same object between renders unless something really changed, so the engine is not told again and again.
   const epubSettings = useMemo(
-    () => toEpubSettings(settings, { top: insets.top + 16, bottom: insets.bottom + 16 }, scheme, reduceMotion),
+    () => toEpubSettings(settings, { top: insets.top + 16, bottom: insets.bottom + 28 }, scheme, reduceMotion),
     [settings, insets.top, insets.bottom, scheme, reduceMotion],
   );
   const page = readingThemes[resolveReadingTheme(settings.theme, scheme)];
@@ -220,6 +220,8 @@ export function useReaderPresenter({ route, navigation, book }: Screen & { book:
     saved,
     anyOverlay,
     chapterLabel: loc?.chapter || book.author,
+    place: loc?.place ?? null,
+    places: loc?.places ?? null,
     positionText: positionLine(loc, settings.pageTurn, progress),
     tocIndex: tocIndexFor(getToc(book.id), loc?.chapter),
     translation: tr,

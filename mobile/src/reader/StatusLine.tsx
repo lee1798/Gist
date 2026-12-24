@@ -24,7 +24,7 @@ export function StatusLine({ color, bottom }: { color: string; bottom: number })
 
   const text = statusLineText(now, { level, charging: state === Battery.BatteryState.CHARGING });
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: 'center' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: 'flex-end', paddingRight: 16 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <AppText variant="caption" style={{ color, fontSize: 11, opacity: 0.6 }}>
         {text}
       </AppText>

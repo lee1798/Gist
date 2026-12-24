@@ -144,6 +144,20 @@ it('hides the title bar and menu while the book opens', async () => {
   expect(screen.queryByLabelText('Back to library')).toBeNull();
 });
 
+it('switches the page information on tap', async () => {
+  mockModel = { ...baseModel(), controls: false, place: 46, places: 10117 };
+  await show();
+  expect(screen.getByText('47 / 10117')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Change page information'));
+  expect(screen.queryByText('47 / 10117')).toBeNull();
+});
+
+it('shows the page slider with the menu', async () => {
+  mockModel = { ...baseModel(), controls: true, place: 46, places: 10117 };
+  await show();
+  expect(screen.getByTestId('page-slider')).toBeTruthy();
+});
+
 it('shows the error and a way back', async () => {
   const m = { ...baseModel(), error: 'This book could not be opened. The file may be damaged or protected.' };
   mockModel = m;

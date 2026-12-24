@@ -12,6 +12,7 @@ import { Book } from '../data/sampleBooks';
 import { RootStackParamList } from '../navigation/types';
 import { useReaderPresenter } from '../presenters/useReaderPresenter';
 import { EpubView } from '../reader/EpubView';
+import { PageFooter, PageSlider } from '../reader/PageScrubber';
 import { SettingsSheet } from '../reader/SettingsSheet';
 import { StatusLine } from '../reader/StatusLine';
 import { TranslationSheet } from '../reader/TranslationSheet';
@@ -89,6 +90,10 @@ export function EpubReaderScreen(props: Props) {
       {/* Brightness dimmer */}
       <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000', opacity: (1 - settings.brightness) * 0.6 }} />
 
+      {ready && !controls && !anyOverlay && p.place != null && !!p.places && (
+        <PageFooter place={p.place} places={p.places} progress={progress} color={page.text} bottom={Math.max(insets.bottom, 0) + 2} />
+      )}
+
       {ready && controls && !anyOverlay && (
         <>
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 8, paddingBottom: 8, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, shadowColor: '#2A1630', shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 }}>
@@ -112,7 +117,11 @@ export function EpubReaderScreen(props: Props) {
                 {p.positionText}
               </AppText>
             </View>
-            <ProgressBar value={progress} />
+            {p.place != null && p.places ? (
+              <PageSlider place={p.place} places={p.places} color={colors.primaryText} onJump={(n) => p.epub.current?.goToPlace(n)} />
+            ) : (
+              <ProgressBar value={progress} />
+            )}
             <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 4 }}>
               <ToolButton icon="list" label="Contents" onPress={p.openContents} />
               <ToolButton icon="search" label="Search" onPress={p.openSearch} />
