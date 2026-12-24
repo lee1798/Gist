@@ -188,3 +188,14 @@ describe('clock and battery line', () => {
     }
   });
 });
+
+it('jumps only when the slider is released, and offers the way back', async () => {
+  const goToPlace = jest.fn();
+  mockModel = { ...baseModel(), controls: true, place: 46, places: 10117, epub: { current: { goToPlace } } };
+  await show();
+  const slider = screen.getByTestId('page-slider');
+  await fireEvent(slider, 'valueChange', 5000);
+  expect(goToPlace).not.toHaveBeenCalled();
+  await fireEvent(slider, 'slidingComplete', 5000);
+  expect(goToPlace).toHaveBeenCalledWith(5000);
+});

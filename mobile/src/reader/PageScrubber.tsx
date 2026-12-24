@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import Slider from '@react-native-community/slider';
+import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText } from '../components/AppText';
 
@@ -23,43 +24,57 @@ export function PageFooter({ place, places, progress, color, bottom }: { place: 
   );
 }
 
-/** A slider over every page of the book. It jumps when the finger lifts. */
+/**
+ * Android's own slider over every page of the book. The number follows the finger; the book moves only on release.
+ * A long book has many pages per millimetre, so the arrows step one page, and the last jump can be undone.
+ */
 export function PageSlider({ place, places, color, onJump }: { place: number; places: number; color: string; onJump: (place: number) => void }) {
   const [drag, setDrag] = useState<number | null>(null);
-  const width = useRef(1);
-  const start = useRef({ x: 0, page: 0 });
+  const [from, setFrom] = useState<number | null>(null);
   const shown = drag ?? place;
   const last = Math.max(places - 1, 1);
-  const clamp = (n: number) => Math.min(places - 1, Math.max(0, Math.round(n)));
+
+  const step = (by: number) => onJump(Math.min(places - 1, Math.max(0, place + by)));
+  const arrow = (label: string, glyph: string, by: number) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => step(by)} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+      <AppText style={{ color, fontSize: 24 }}>{glyph}</AppText>
+    </Pressable>
+  );
 
   return (
     <View>
       <AppText variant="caption" style={{ textAlign: 'center' }}>{`${shown + 1} / ${places}`}</AppText>
-      <View
-        testID="page-slider"
-        accessibilityRole="adjustable"
-        accessibilityValue={{ min: 1, max: places, now: shown + 1 }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={(e) => onJump(clamp(place + (e.nativeEvent.actionName === 'increment' ? 1 : -1)))}
-        onLayout={(e) => { width.current = e.nativeEvent.layout.width || 1; }}
-        onStartShouldSetResponder={() => true}
-        onResponderTerminationRequest={() => false}
-        onResponderGrant={(e) => {
-          const x = e.nativeEvent.locationX;
-          const page = clamp((x / width.current) * last);
-          start.current = { x: e.nativeEvent.pageX, page };
-          setDrag(page);
-        }}
-        onResponderMove={(e) => setDrag(clamp(start.current.page + ((e.nativeEvent.pageX - start.current.x) / width.current) * last))}
-        onResponderRelease={() => { if (drag !== null) onJump(drag); setDrag(null); }}
-        onResponderTerminate={() => setDrag(null)}
-        style={{ height: 44, justifyContent: 'center' }}
-      >
-        {/* Children ignore touches, so the touch position is always measured from the track itself */}
-        <View pointerEvents="none" style={{ height: 3, borderRadius: 2, backgroundColor: '#888888' }}>
-          <View style={{ position: 'absolute', top: -7, left: `${(shown / last) * 100}%`, marginLeft: -8, width: 17, height: 17, borderRadius: 9, backgroundColor: color }} />
-        </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        {arrow('Previous page', '‹', -1)}
+        <Slider
+          testID="page-slider"
+          accessibilityLabel="Page in book"
+          style={{ flex: 1, height: 44 }}
+          minimumValue={0}
+          maximumValue={last}
+          step={1}
+          value={place}
+          minimumTrackTintColor={color}
+          maximumTrackTintColor="#888888"
+          thumbTintColor={color}
+          onValueChange={(n) => setDrag(Math.round(n))}
+          onSlidingStart={() => setDrag(place)}
+          onSlidingComplete={(n) => {
+            const to = Math.round(n);
+            setDrag(null);
+            if (to !== place) {
+              setFrom(place);
+              onJump(to);
+            }
+          }}
+        />
+        {arrow('Next page', '›', 1)}
       </View>
+      {from !== null && from !== place && (
+        <Pressable accessibilityRole="button" onPress={() => { onJump(from); setFrom(null); }} style={{ alignSelf: 'center', padding: 8 }}>
+          <AppText variant="caption" style={{ color }}>{`Back to page ${from + 1}`}</AppText>
+        </Pressable>
+      )}
     </View>
   );
 }
