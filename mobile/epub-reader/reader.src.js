@@ -57,10 +57,13 @@ const viewer = () => document.getElementById('viewer');
 
 // How a page turn looks is chosen in the settings (slide, fade or none); see pageTurn.js. The phone's "reduce animations" setting turns it off.
 async function turn(dir) {
-  if (!rendition) return;
+  if (!rendition || gliding) return;
   const el = viewer();
   const plan = turnPlan(settings.pageAnimation, settings.reduceMotion, dir);
   const go = async () => { try { await (dir === 'next' ? rendition.next() : rendition.prev()); } catch (e) {} };
+  // A swipe in progress or the Slide style: move the strip itself
+  if (plan.kind !== 'none' && (grab !== null || plan.kind === 'slide') && glideTurn(dir)) return;
+  grab = null;
   if (plan.kind === 'none') {
     go();
     return;
@@ -91,18 +94,70 @@ async function turn(dir) {
   el.style.opacity = '1';
 }
 
-// The page follows the finger while swiping, unless animation is off or the book scrolls.
+// Inside a chapter the pages sit side by side in one scrolling strip, so scrolling it shows both pages moving together.
+// Across a chapter edge there is no neighbour loaded yet; the whole viewer moves instead.
+let grab = null; // strip position when the finger started dragging
+let gliding = false;
+
+function strip() {
+  const m = rendition && rendition.manager;
+  if (!m || !m.container || !m.layout || settings.flow === 'scroll' || m.settings.direction === 'rtl') return null;
+  return { el: m.container, step: m.layout.delta, max: m.container.scrollWidth - m.container.offsetWidth };
+}
+
+function hasPage(s, from, dir) {
+  const to = from + (dir === 'next' ? s.step : -s.step);
+  return to >= -2 && to <= s.max + 2;
+}
+
+function glide(el, to, done) {
+  const from = el.scrollLeft;
+  const began = performance.now();
+  const ms = 120 + 160 * Math.min(1, Math.abs(to - from) / el.offsetWidth);
+  gliding = true;
+  const frame = (now) => {
+    const t = Math.min(1, Math.max(0, (now - began) / ms));
+    el.scrollLeft = from + (to - from) * (1 - Math.pow(1 - t, 3));
+    if (t < 1) requestAnimationFrame(frame);
+    else { gliding = false; if (done) done(); }
+  };
+  requestAnimationFrame(frame);
+}
+
 function drag(dx) {
-  if (settings.flow === 'scroll' || turnPlan(settings.pageAnimation, settings.reduceMotion, 'next').kind === 'none') return;
+  if (gliding || turnPlan(settings.pageAnimation, settings.reduceMotion, 'next').kind === 'none') return;
+  const s = strip();
+  if (!s) return;
+  if (grab === null) grab = s.el.scrollLeft;
   const el = viewer();
   el.style.transition = 'none';
-  el.style.transform = `translateX(${Math.round(dx * 0.8)}px)`;
+  if (hasPage(s, grab, dx < 0 ? 'next' : 'prev')) {
+    el.style.transform = 'translateX(0)';
+    s.el.scrollLeft = grab - dx;
+  } else {
+    s.el.scrollLeft = grab;
+    el.style.transform = `translateX(${Math.round(dx * 0.35)}px)`;
+  }
 }
 
 function settle() {
+  const s = strip();
+  if (s && grab !== null) glide(s.el, grab);
+  grab = null;
   const el = viewer();
   el.style.transition = 'transform 180ms ease-out';
   el.style.transform = 'translateX(0)';
+}
+
+// Finishes a turn within the chapter; false when the next page is in another chapter.
+function glideTurn(dir) {
+  const s = strip();
+  const from = grab !== null ? grab : s && s.el.scrollLeft;
+  if (!s || !hasPage(s, from, dir)) return false;
+  grab = null;
+  viewer().style.transform = 'translateX(0)';
+  glide(s.el, from + (dir === 'next' ? s.step : -s.step), () => rendition.reportLocation());
+  return true;
 }
 
 // Whole-book page numbers ("3 / 9756"): the book is cut into screen-sized pieces once per font size and layout.
