@@ -15,7 +15,7 @@ export type ReaderSettings = {
   align: 'left' | 'justify';
   pageTurn: 'pages' | 'scroll';
   /** How a page turn looks in Pages mode. */
-  pageAnimation: 'slide' | 'fade' | 'none';
+  pageAnimation: 'slide' | 'reveal' | 'fade' | 'none';
   /** Show the time and battery level at the foot of the page while reading. */
   statusLine: boolean;
   orientation: 'auto' | 'portrait' | 'landscape';

@@ -115,7 +115,7 @@ export function sanitizeSettings(raw: Record<string, unknown> | undefined): Part
   set('brightness', unit(raw.brightness));
   set('align', oneOf(raw.align, ['left', 'justify'] as const));
   set('pageTurn', oneOf(raw.pageTurn, ['pages', 'scroll'] as const));
-  set('pageAnimation', oneOf(raw.pageAnimation, ['slide', 'fade', 'none'] as const));
+  set('pageAnimation', oneOf(raw.pageAnimation, ['slide', 'reveal', 'fade', 'none'] as const));
   set('statusLine', typeof raw.statusLine === 'boolean' ? raw.statusLine : undefined);
   set('orientation', oneOf(raw.orientation, ['auto', 'portrait', 'landscape'] as const));
   return out;

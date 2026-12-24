@@ -63,6 +63,10 @@ async function turn(dir) {
   const go = async () => { try { await (dir === 'next' ? rendition.next() : rendition.prev()); } catch (e) {} };
   // A swipe in progress or the Slide style: move the strip itself
   if (plan.kind !== 'none' && (grab !== null || plan.kind === 'slide') && glideTurn(dir)) return;
+  if (plan.kind === 'reveal') {
+    if (lift || startLift(dir)) return endLift(true);
+    if (glideTurn(dir)) return; // the copy is not ready yet: plain slide
+  }
   grab = null;
   if (plan.kind === 'none') {
     go();
@@ -128,6 +132,8 @@ function drag(dx) {
   if (gliding || turnPlan(settings.pageAnimation, settings.reduceMotion, 'next').kind === 'none') return;
   const s = strip();
   if (!s) return;
+  if (lift) return moveLift(dx);
+  if (settings.pageAnimation === 'reveal' && grab === null && startLift(dx < 0 ? 'next' : 'prev')) return moveLift(dx);
   if (grab === null) grab = s.el.scrollLeft;
   const el = viewer();
   el.style.transition = 'none';
@@ -141,12 +147,99 @@ function drag(dx) {
 }
 
 function settle() {
+  if (lift) { if (!gliding) endLift(false); return; }
   const s = strip();
   if (s && grab !== null) glide(s.el, grab);
   grab = null;
   const el = viewer();
   el.style.transition = 'transform 180ms ease-out';
   el.style.transform = 'translateX(0)';
+}
+
+// Slide away: a copy of the chapter lies on top as the page that moves, while the real strip waits underneath.
+let sheet = null; // { el, page, view, key, ready }
+let lift = null; // { from, dir } while the copy is showing
+
+function prepareSheet() {
+  if (lift || gliding) return;
+  const s = settings.pageAnimation === 'reveal' && strip();
+  const view = s && s.el.querySelector('.epub-view');
+  const frame = view && view.querySelector('iframe');
+  if (!frame || !frame.contentDocument) return;
+  // Theme rules are added by script, so they are not in the markup: write them out for the copy
+  const doc = frame.contentDocument;
+  const rules = [...doc.styleSheets].map((css) => {
+    try { return [...css.cssRules].map((r) => r.cssText).join('\n'); } catch (e) { return ''; }
+  }).join('\n');
+  const root = doc.documentElement.cloneNode(true);
+  const style = doc.createElement('style');
+  style.textContent = rules;
+  (root.querySelector('head') || root).appendChild(style);
+  const html = '<!DOCTYPE html>' + root.outerHTML;
+  const box = s.el.getBoundingClientRect();
+  const bg = getComputedStyle(document.body).backgroundColor;
+  const key = [html, view.innerHTML.length, box.width, box.height, bg].join('|');
+  if (sheet && sheet.key === key) return;
+  if (sheet) sheet.el.remove();
+  const el = document.createElement('div');
+  el.style.cssText = `position:fixed;left:0;top:0;width:100%;height:100%;visibility:hidden;pointer-events:none;z-index:5;background:${bg};box-shadow:0 0 18px rgba(0,0,0,.35)`;
+  const page = document.createElement('div');
+  page.style.cssText = `position:absolute;overflow:hidden;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`;
+  const copy = view.cloneNode(true);
+  const inner = copy.querySelector('iframe');
+  inner.removeAttribute('src');
+  inner.removeAttribute('id');
+  inner.setAttribute('sandbox', 'allow-same-origin'); // shows the page, runs nothing
+  const made = { el, page, view: copy, key, ready: false };
+  inner.onload = () => { made.ready = true; };
+  inner.srcdoc = html;
+  page.appendChild(copy);
+  el.appendChild(page);
+  document.body.appendChild(el);
+  sheet = made;
+}
+
+// The copy covers the screen showing the page at this strip position
+function showSheet(at, x) {
+  sheet.view.style.marginLeft = `${-at}px`;
+  sheet.el.style.transform = `translateX(${x}px)`;
+  sheet.el.style.visibility = 'visible';
+}
+
+// Forward: the current page leaves, uncovering the next. Back: the previous page slides in over the current one.
+function startLift(dir) {
+  const s = strip();
+  if (!s || !sheet || !sheet.ready || !hasPage(s, s.el.scrollLeft, dir)) return false;
+  lift = { from: s.el.scrollLeft, dir };
+  if (dir === 'next') {
+    showSheet(lift.from, 0);
+    s.el.scrollLeft = lift.from + s.step;
+  } else showSheet(lift.from - s.step, -window.innerWidth);
+  return true;
+}
+
+function moveLift(dx) {
+  const x = lift.dir === 'next' ? Math.min(0, dx) : Math.min(0, dx - window.innerWidth);
+  sheet.el.style.transform = `translateX(${x}px)`;
+}
+
+function endLift(turned) {
+  const { from, dir } = lift;
+  const s = strip();
+  const off = -window.innerWidth;
+  const to = (dir === 'next') === turned ? off : 0;
+  gliding = true;
+  sheet.el.style.transition = 'transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+  sheet.el.style.transform = `translateX(${to}px)`;
+  setTimeout(() => {
+    if (dir === 'next' && !turned) s.el.scrollLeft = from;
+    if (dir === 'prev' && turned) s.el.scrollLeft = from - s.step;
+    sheet.el.style.visibility = 'hidden';
+    sheet.el.style.transition = 'none';
+    lift = null;
+    gliding = false;
+    if (turned) rendition.reportLocation();
+  }, 270);
 }
 
 // Finishes a turn within the chapter; false when the next page is in another chapter.
@@ -541,7 +634,10 @@ async function load(msg) {
         settle();
       }
     });
-    rendition.on('relocated', (loc) => post(relocatedPayload(loc)));
+    rendition.on('relocated', (loc) => {
+      post(relocatedPayload(loc));
+      setTimeout(prepareSheet, 60);
+    });
     rendition.on('selected', (cfiRange, contents) => {
       const text = contents.window.getSelection().toString().trim();
       if (text) post({ type: 'selected', text, cfi: cfiRange });
@@ -617,6 +713,7 @@ window.__fromRN = function (msg) {
       settings = { ...settings, ...msg.settings };
       applyLayout();
       applyTheme();
+      setTimeout(prepareSheet, 300);
       refreshLocationsSoon();
       break;
     case 'next': turn('next'); break;

@@ -15,7 +15,7 @@ export type EpubSettings = {
   insetBottom: number;
   highlight: string;
   reduceMotion?: boolean;
-  pageAnimation?: 'slide' | 'fade' | 'none';
+  pageAnimation?: 'slide' | 'reveal' | 'fade' | 'none';
 };
 
 export type TocItem = { label: string; href: string };

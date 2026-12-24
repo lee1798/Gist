@@ -122,6 +122,7 @@ export function SettingsSheet({ settings, onChange, onOpenFonts }: Props) {
               onChange={(pageAnimation) => onChange({ pageAnimation })}
               options={[
                 { label: 'Slide', value: 'slide' },
+                { label: 'Slide away', value: 'reveal' },
                 { label: 'Fade', value: 'fade' },
                 { label: 'None', value: 'none' },
               ]}
