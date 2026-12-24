@@ -29,11 +29,15 @@ export function LoadingPanel({ message, slowHint = 'Large books can take a minut
     return () => loop.stop();
   }, [reduce, pulse]);
 
-  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.1] });
-  const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] });
+  const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.6] });
   return (
     <View accessibilityRole="progressbar" accessibilityLabel={message} style={{ alignItems: 'center', gap: 16, paddingHorizontal: 32 }}>
-      <Animated.View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, opacity: reduce ? 0.8 : opacity, transform: [{ scale: reduce ? 1 : scale }] }} />
+      {/* Grey lines shaped like a page of text */}
+      <Animated.View style={{ width: 220, gap: 10, opacity: reduce ? 0.4 : opacity }}>
+        {(['100%', '92%', '96%', '85%', '60%'] as const).map((width) => (
+          <View key={width} style={{ width, height: 12, borderRadius: 6, backgroundColor: colors.primary }} />
+        ))}
+      </Animated.View>
       <AppText>{message}</AppText>
       {onCancel && <Button label="Cancel" variant="secondary" onPress={onCancel} style={{ minWidth: 140 }} />}
       {slow && (

@@ -66,7 +66,8 @@ async function turn(dir) {
     return;
   }
   if (plan.kind === 'fade') {
-    el.style.transition = `opacity ${plan.outMs}ms ease-out`;
+    el.style.transition = `opacity ${plan.outMs}ms ease-out, transform ${plan.outMs}ms ease-out`;
+    el.style.transform = 'translateX(0)';
     el.style.opacity = String(plan.dimTo);
     await go();
     requestAnimationFrame(() => {
@@ -75,17 +76,33 @@ async function turn(dir) {
     });
     return;
   }
-  // slide
+  // slide: carry on from where the finger left the page
+  const far = Math.round(el.clientWidth * 0.35);
   el.style.transition = `transform ${plan.outMs}ms ease-in, opacity ${plan.outMs}ms ease-in`;
-  el.style.transform = `translateX(${plan.sign * plan.offsetPx}px)`;
-  el.style.opacity = String(plan.dimTo);
+  el.style.transform = `translateX(${plan.sign * far}px)`;
+  el.style.opacity = '0';
+  await new Promise((done) => setTimeout(done, plan.outMs));
   await go();
   el.style.transition = 'none';
-  el.style.transform = `translateX(${-plan.sign * plan.offsetPx}px)`;
+  el.style.transform = `translateX(${-plan.sign * far}px)`;
   void el.offsetWidth; // let the browser register the new start position before animating
-  el.style.transition = `transform ${plan.inMs}ms ease-out, opacity ${plan.inMs}ms ease-out`;
+  el.style.transition = `transform ${plan.inMs}ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity ${plan.inMs}ms ease-out`;
   el.style.transform = 'translateX(0)';
   el.style.opacity = '1';
+}
+
+// The page follows the finger while swiping, unless animation is off or the book scrolls.
+function drag(dx) {
+  if (settings.flow === 'scroll' || turnPlan(settings.pageAnimation, settings.reduceMotion, 'next').kind === 'none') return;
+  const el = viewer();
+  el.style.transition = 'none';
+  el.style.transform = `translateX(${Math.round(dx * 0.8)}px)`;
+}
+
+function settle() {
+  const el = viewer();
+  el.style.transition = 'transform 180ms ease-out';
+  el.style.transform = 'translateX(0)';
 }
 
 // Whole-book page numbers ("3 / 9756"): the book is cut into screen-sized pieces once per font size and layout.
@@ -447,6 +464,14 @@ async function load(msg) {
     let st = 0;
     let sy = 0;
     rendition.on('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.screenX; sy = t.screenY; st = Date.now(); });
+    rendition.on('touchmove', (e) => {
+      const t = e.changedTouches[0];
+      const dx = t.screenX - sx;
+      // Sideways only; a long press that started a text selection stays still
+      const selecting = rendition.getContents().some((c) => String(c.window.getSelection()).length > 0);
+      if (!selecting && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(t.screenY - sy) * 1.2) drag(dx);
+    });
+    rendition.on('touchcancel', settle);
     rendition.on('touchend', (e) => {
       const t = e.changedTouches[0];
       const dx = t.screenX - sx;
@@ -457,6 +482,8 @@ async function load(msg) {
         clearSelection();
         turn(dx < 0 ? 'next' : 'prev');
         post({ type: 'swipe', direction: dx < 0 ? 'next' : 'prev' });
+      } else {
+        settle();
       }
     });
     rendition.on('relocated', (loc) => post(relocatedPayload(loc)));
