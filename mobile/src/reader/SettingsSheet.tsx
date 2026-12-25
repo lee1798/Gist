@@ -156,6 +156,58 @@ export function SettingsSheet({ settings, onChange, onOpenFonts }: Props) {
             { label: 'Landscape', value: 'landscape' },
           ]}
         />
+
+        <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
+          Left-handed taps
+        </AppText>
+        <SegmentedControl
+          label="Left-handed taps"
+          value={settings.invertTaps ? 'on' : 'off'}
+          onChange={(v) => onChange({ invertTaps: v === 'on' })}
+          options={[
+            { label: 'Off', value: 'off' },
+            { label: 'On', value: 'on' },
+          ]}
+        />
+
+        <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
+          Two columns
+        </AppText>
+        <SegmentedControl
+          label="Two columns"
+          value={settings.twoColumns ? 'on' : 'off'}
+          onChange={(v) => onChange({ twoColumns: v === 'on' })}
+          options={[
+            { label: 'Off', value: 'off' },
+            { label: 'On', value: 'on' },
+          ]}
+        />
+
+        <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
+          Hyphenation
+        </AppText>
+        <SegmentedControl
+          label="Hyphenation"
+          value={settings.hyphenate ? 'on' : 'off'}
+          onChange={(v) => onChange({ hyphenate: v === 'on' })}
+          options={[
+            { label: 'Off', value: 'off' },
+            { label: 'On', value: 'on' },
+          ]}
+        />
+
+        <AppText variant="caption" color="muted" style={{ marginTop: 4 }}>
+          Text only
+        </AppText>
+        <SegmentedControl
+          label="Text only"
+          value={settings.textOnly ? 'on' : 'off'}
+          onChange={(v) => onChange({ textOnly: v === 'on' })}
+          options={[
+            { label: 'Off', value: 'off' },
+            { label: 'On', value: 'on' },
+          ]}
+        />
       </ScrollView>
     </BottomSheet>
   );

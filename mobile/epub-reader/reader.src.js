@@ -333,7 +333,8 @@ function applyLayout() {
 function applyTheme() {
   if (!rendition) return;
   const s = settings;
-  const hy = s.align === 'justify' ? 'auto' : 'manual';
+  const hy = s.hyphenate ?? s.align === 'justify' ? 'auto' : 'manual';
+  rendition.spread(s.twoColumns ? 'auto' : 'none', 600);
   const ff = s.fontFamily + ' !important';
   const rules = {
     html: { background: s.bg + ' !important' },
@@ -606,6 +607,7 @@ async function load(msg) {
       style.textContent = fontCss;
       contents.document.head.appendChild(style);
     });
+    rendition.hooks.content.register(addExtras);
     rendition.on('click', handleClick);
     // Swipe left or right to turn pages.
     let sx = 0;
@@ -719,9 +721,10 @@ window.__fromRN = function (msg) {
     case 'next': turn('next'); break;
     case 'prev': turn('prev'); break;
     case 'gotoPlace':
+      rememberPlace();
       if (rendition && locationsReady()) rendition.display(book.locations.cfiFromLocation(msg.place));
       break;
-    case 'goto': if (rendition) rendition.display(msg.cfi || msg.href); break;
+    case 'goto': rememberPlace(); if (rendition) rendition.display(msg.cfi || msg.href); break;
     case 'clearSelection':
       clearSelection();
       if (rendition) rendition.getContents().forEach((c) => c.window.getSelection().removeAllRanges());
@@ -747,9 +750,72 @@ window.addEventListener('resize', () => { if (rendition) applyLayout(); });
 document.addEventListener('click', (e) => {
   if (!rendition || e.target.closest('#viewer')) return;
   const box = viewer().getBoundingClientRect();
-  if (e.clientX < box.left) { clearSelection(); turn('prev'); post({ type: 'tap', zone: 'left' }); }
-  else if (e.clientX > box.right) { clearSelection(); turn('next'); post({ type: 'tap', zone: 'right' }); }
+  const back = settings.invertTaps ? 'next' : 'prev';
+  const fwd = settings.invertTaps ? 'prev' : 'next';
+  if (e.clientX < box.left) { clearSelection(); turn(back); post({ type: 'tap', zone: 'left' }); }
+  else if (e.clientX > box.right) { clearSelection(); turn(fwd); post({ type: 'tap', zone: 'right' }); }
   else post({ type: 'tap', zone: 'center' });
 });
+
+// "Back to where you were": every jump pushes the current place, like browser history.
+const places = [];
+const backButton = document.createElement('button');
+backButton.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:50;display:none;padding:8px 14px;border-radius:18px;border:0;background:#5B2A6E;color:#fff';
+backButton.textContent = '↩ Back';
+backButton.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const cfi = places.pop();
+  if (cfi) rendition.display(cfi);
+  if (!places.length) backButton.style.display = 'none';
+});
+document.body.appendChild(backButton);
+
+function rememberPlace() {
+  const loc = rendition && rendition.currentLocation();
+  if (!loc || !loc.start) return;
+  places.push(loc.start.cfi);
+  backButton.style.display = 'block';
+}
+
+// Full-screen panel for footnotes and pictures. It covers the page, so pages can't turn behind it.
+function showPanel(node) {
+  const panel = document.createElement('div');
+  panel.style.cssText = `position:fixed;inset:0;z-index:100;overflow:auto;padding:24px;background:${settings.bg};color:${settings.color};touch-action:pinch-zoom pan-x pan-y`;
+  const close = document.createElement('button');
+  close.textContent = '✕ Close';
+  close.style.cssText = 'position:sticky;top:0;left:0;padding:8px 14px';
+  close.addEventListener('click', (e) => { e.stopPropagation(); panel.remove(); });
+  panel.append(close, node);
+  document.body.appendChild(panel);
+}
+
+function showImage(src) {
+  const img = document.createElement('img');
+  img.src = src;
+  img.style.cssText = 'display:block;width:100%;margin-top:12px';
+  let scale = 1;
+  img.addEventListener('click', (e) => { e.stopPropagation(); scale = scale >= 3 ? 1 : scale + 1; img.style.width = scale * 100 + '%'; });
+  showPanel(img);
+}
+
+function addExtras(contents) {
+  const doc = contents.document;
+  doc.addEventListener('click', (e) => {
+    const img = e.target.closest && e.target.closest('img');
+    const link = e.target.closest && e.target.closest('a[href]');
+    const href = link ? link.getAttribute('href') : '';
+    const isNote = link && (/noteref/.test(link.getAttribute('epub:type') || '') || /^\[?\d{1,3}\]?$/.test(link.textContent.trim()));
+    const note = isNote && href.startsWith('#') && doc.getElementById(href.slice(1));
+    if (/^https?:/i.test(href)) post({ type: 'link', url: href });
+    else if (note) {
+      const p = document.createElement('p');
+      p.textContent = note.textContent;
+      showPanel(p);
+    } else if (img && !link) showImage(img.src);
+    else { if (link) rememberPlace(); return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
 
 post({ type: 'ready' });

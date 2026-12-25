@@ -107,7 +107,7 @@ export function sanitizeSettings(raw: Record<string, unknown> | undefined): Part
   const set = <K extends keyof ReaderSettings>(k: K, v: ReaderSettings[K] | undefined) => {
     if (v !== undefined) out[k] = v;
   };
-  set('theme', oneOf(raw.theme, ['auto', 'white', 'paper', 'sepia', 'dark'] as const));
+  set('theme', oneOf(raw.theme, ['auto', 'white', 'paper', 'sepia', 'dark', 'black'] as const));
   set('font', oneOf(raw.font, fontOptions.map((f) => f.id)));
   set('size', unit(raw.size));
   set('spacing', unit(raw.spacing));

@@ -1,6 +1,6 @@
 import { FontId } from './fonts';
 
-export type ReadingTheme = 'white' | 'paper' | 'sepia' | 'dark';
+export type ReadingTheme = 'white' | 'paper' | 'sepia' | 'dark' | 'black';
 
 /** 'auto' follows the app: dark when the app is dark, paper otherwise. */
 export type ThemeChoice = ReadingTheme | 'auto';
@@ -19,6 +19,10 @@ export type ReaderSettings = {
   /** Show the time and battery level at the foot of the page while reading. */
   statusLine: boolean;
   orientation: 'auto' | 'portrait' | 'landscape';
+  invertTaps?: boolean;
+  twoColumns?: boolean;
+  hyphenate?: boolean;
+  textOnly?: boolean;
 };
 
 export const defaultSettings: ReaderSettings = {
@@ -40,6 +44,7 @@ export const readingThemes: Record<ReadingTheme, { bg: string; text: string; lab
   paper: { bg: '#F7F0F4', text: '#2A1630', label: 'Paper' },
   sepia: { bg: '#EADFC8', text: '#3A2E1C', label: 'Sepia' },
   dark: { bg: '#170D1C', text: '#F5E9FA', label: 'Dark' },
+  black: { bg: '#000000', text: '#D8D0DC', label: 'Black' },
 };
 
 export const fontSizeFor = (v: number) => Math.round(16 + v * 12);

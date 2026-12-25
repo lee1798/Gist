@@ -1,4 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { Linking } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { readerHtml } from './readerHtml';
 
@@ -15,6 +16,9 @@ export type EpubSettings = {
   insetBottom: number;
   highlight: string;
   reduceMotion?: boolean;
+  invertTaps?: boolean;
+  twoColumns?: boolean;
+  hyphenate?: boolean;
   pageAnimation?: 'slide' | 'reveal' | 'fade' | 'none';
 };
 
@@ -136,6 +140,9 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(prop
         break;
       case 'tap':
         props.onTap?.(m.zone);
+        break;
+      case 'link':
+        if (/^https?:\/\//i.test(m.url)) Linking.openURL(m.url).catch(() => props.onError?.('That link can’t be opened.'));
         break;
       case 'error':
         props.onError?.(m.message);

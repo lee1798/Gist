@@ -12,6 +12,7 @@ import { Book } from '../data/sampleBooks';
 import { RootStackParamList } from '../navigation/types';
 import { useReaderPresenter } from '../presenters/useReaderPresenter';
 import { EpubView } from '../reader/EpubView';
+import { FinishedPanel, GoToPage, Hint, Snowfall } from '../reader/extras';
 import { PageFooter, PageSlider } from '../reader/PageScrubber';
 import { SettingsSheet } from '../reader/SettingsSheet';
 import { StatusLine } from '../reader/StatusLine';
@@ -64,7 +65,7 @@ export function EpubReaderScreen(props: Props) {
           savedLocations={p.savedLocations}
           onLocationsReady={engine.onLocationsReady}
           initialCfi={p.startCfi}
-          settings={p.epubSettings}
+          settings={{ ...(p.epubSettings), invertTaps: settings.invertTaps, twoColumns: settings.twoColumns, hyphenate: settings.hyphenate, ...(settings.textOnly ? { margin: 4, insetTop: 0, insetBottom: 0 } : {}) }}
           onLoaded={engine.onLoaded}
           onRelocated={engine.onRelocated}
           onSearchResults={engine.onSearchResults}
@@ -117,6 +118,7 @@ export function EpubReaderScreen(props: Props) {
                 {p.positionText}
               </AppText>
             </View>
+            {!!p.places && <GoToPage places={p.places} onJump={(n) => p.epub.current?.goToPlace(n)} />}
             {p.place != null && p.places ? (
               <PageSlider place={p.place} places={p.places} color={colors.primaryText} onJump={(n) => p.epub.current?.goToPlace(n)} />
             ) : (
@@ -156,6 +158,10 @@ export function EpubReaderScreen(props: Props) {
           </View>
         </View>
       )}
+
+      {ready && controls && !anyOverlay && <Snowfall />}
+      {ready && !anyOverlay && <FinishedPanel place={p.place} places={p.places} onLibrary={p.goBack} />}
+      {ready && !anyOverlay && <Hint id="reader" text="Tap a word to translate it. Tap a blank space to show the menu." />}
 
       {anyOverlay && <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={p.closeAll} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />}
       {settingsOpen && <SettingsSheet settings={settings} onChange={p.patchSettings} onOpenFonts={p.openFonts} />}
