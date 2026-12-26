@@ -28,7 +28,7 @@ function SheetRow({ icon, label, onPress, danger, subtitle }: RowProps) {
   );
 }
 
-export function AddBookSheet({ visible, onClose, onImport, onScan }: { visible: boolean; onClose: () => void; onImport: () => void; onScan: () => void }) {
+export function AddBookSheet({ visible, onClose, onImport, onScan, onBrowse }: { visible: boolean; onClose: () => void; onImport: () => void; onScan: () => void; onBrowse?: () => void }) {
   const { colors } = useTheme();
   const option = (icon: IconName, title: string, desc: string, onPress: () => void) => (
     <Pressable
@@ -55,6 +55,7 @@ export function AddBookSheet({ visible, onClose, onImport, onScan }: { visible: 
         Add a book
       </AppText>
       {option('book', 'Import from phone', 'EPUB files on this device', onImport)}
+      {onBrowse && option('book', 'Find books in folders', 'Add many files at once, including ZIP, TXT and Word', onBrowse)}
       {option('scan', 'Scan a printed page', 'Use the camera, then tap words to translate', onScan)}
       <Pressable accessibilityRole="button" onPress={onClose} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
         <AppText color="muted" style={{ fontFamily: fonts.sansMedium }}>

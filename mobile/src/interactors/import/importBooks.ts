@@ -10,7 +10,7 @@ export type ImportPorts = {
   freeSpace: () => Promise<number>;
   isDuplicate: (baseName: string, size: number) => Promise<boolean>;
   /** Saves one book. Throws if the file is damaged. */
-  save: (name: string, bytes: Uint8Array) => Promise<void>;
+  save: (name: string, bytes: Uint8Array) => Promise<void | 'duplicate'>;
 };
 
 export type ImportError = 'failed' | 'duplicate' | 'unsupported-rar' | 'unsupported' | 'damaged' | 'no-space';
@@ -90,8 +90,8 @@ export async function importBooks(
     if (!bytes.length) return void fail(name, 'failed');
     if (await ports.isDuplicate(baseName(name), bytes.length)) return void fail(name, 'duplicate');
     try {
-      await ports.save(name, bytes);
-      summary.added += 1;
+      if ((await ports.save(name, bytes)) === 'duplicate') fail(name, 'duplicate');
+      else summary.added += 1;
     } catch {
       fail(name, 'damaged');
     }

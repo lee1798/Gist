@@ -37,11 +37,12 @@ export function toEpub(title: string, bytes: Uint8Array, isHtml: boolean): Uint8
   const body = text.split(/\r?\n\s*\r?\n/).filter((p) => p.trim()).map((p) => `<p>${escape(p.trim())}</p>`).join('\n');
   const t = escape(title);
   const x = (s: string) => strToU8(`<?xml version="1.0" encoding="utf-8"?>\n${s}`);
+  // A fixed date, so the same source file always gives the same bytes and is spotted as a duplicate.
   return zipSync({
     mimetype: [strToU8('application/epub+zip'), { level: 0 }],
     'META-INF/container.xml': x('<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'),
     'book.opf': x(`<package version="3.0" xmlns="http://www.idpf.org/2007/opf" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">${t}-${bytes.length}</dc:identifier><dc:title>${t}</dc:title><dc:language>und</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>`),
     'nav.xhtml': x(`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${t}</title></head><body><nav epub:type="toc"><ol><li><a href="c.xhtml">${t}</a></li></ol></nav></body></html>`),
     'c.xhtml': x(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${t}</title></head><body>${body}</body></html>`),
-  });
+  }, { mtime: '2000-01-01T00:00:00' });
 }

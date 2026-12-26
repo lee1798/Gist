@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AddBooksScreen } from './src/features/add-books/AddBooksScreen';
 import { View } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -121,6 +122,7 @@ function Navigation() {
         <Stack.Screen name="CreateAccount" component={CreateAccountScreen} />
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
         <Stack.Screen name="Tabs" component={Tabs} />
+        <Stack.Screen name="AddBooks" component={AddBooksScreen} />
         <Stack.Screen name="Reader" component={ReaderScreen} />
         <Stack.Screen name="Review" component={ReviewScreen} />
         <Stack.Screen name="Contents" component={ContentsScreen} />

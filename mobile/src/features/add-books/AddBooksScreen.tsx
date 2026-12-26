@@ -4,19 +4,22 @@ import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, Text, TextI
 import { DEFAULT_FILTERS, extensionOf, FileType } from '../../interactors/import/fileTypes';
 import { collectFiles, Entry, importBooks, percent, summaryMessage } from '../../interactors/import/importBooks';
 import { allSelected, toggleFile, toggleGroup } from '../../interactors/import/selection';
-import { LibraryBook, loadBooks, loadTabs, ports, saveTabs, TABS, toEntry } from './ports';
-import { LibraryScreen } from './LibraryScreen';
+import { makePorts, toEntry } from './ports';
+import { loadTabs, saveTabs, TABS } from './tabs';
+import { useLibrary } from '../../library/LibraryProvider';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { openAccessSettings, storageRoots } from './phoneScan';
 
-const READABLE = new Set(['epub', 'txt', 'htm', 'html', 'fb2', 'docx', 'pdf', 'ttf', 'otf']);
-const FILTERS: FileType[] = ['epub', 'fb2', 'docx', 'txt', 'htm', 'html', 'zip', 'pdf', 'ttf', 'otf'];
+const READABLE = new Set(['epub', 'txt', 'htm', 'html', 'fb2', 'docx']);
+const FILTERS: FileType[] = ['epub', 'fb2', 'docx', 'txt', 'htm', 'html', 'zip'];
 
-/** Library list plus file manager. `onOpen` hands a book to your reader. */
-export function AddBooksScreen({ onOpen }: { onOpen?: (book: LibraryBook) => void }) {
-  const [books, setBooks] = useState<LibraryBook[]>([]);
+/** File manager: find books in folders and add them to the library. */
+export function AddBooksScreen() {
+  const { books, dispatch } = useLibrary();
+  const ports = makePorts(books, (book) => dispatch({ type: 'add', book }));
   const [stack, setStack] = useState<Entry[]>([]); // folders opened, last one is on screen
   const [items, setItems] = useState<Entry[]>([]);
-  const [filters, setFilters] = useState(new Set<string>(DEFAULT_FILTERS));
+  const [filters, setFilters] = useState(new Set<string>(DEFAULT_FILTERS.filter((t) => FILTERS.includes(t))));
   const [selected, setSelected] = useState(new Set<string>());
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
@@ -24,7 +27,7 @@ export function AddBooksScreen({ onOpen }: { onOpen?: (book: LibraryBook) => voi
   const folder = stack[stack.length - 1];
 
   const [tabs, setTabs] = useState<Record<string, Entry>>({});
-  useEffect(() => { loadBooks().then(setBooks); loadTabs().then(setTabs); }, []);
+  useEffect(() => { loadTabs().then(setTabs); }, []);
 
   useEffect(() => {
     let live = true;
@@ -55,7 +58,6 @@ export function AddBooksScreen({ onOpen }: { onOpen?: (book: LibraryBook) => voi
     try {
       const result = await importBooks(picked, filters, READABLE, ports, (done, total) => setBusy({ done, total }));
       setMessage(summaryMessage(result));
-      setBooks(await loadBooks());
       setSelected(new Set());
     } catch {
       setMessage('Import failed.');
@@ -94,7 +96,7 @@ export function AddBooksScreen({ onOpen }: { onOpen?: (book: LibraryBook) => voi
   const paths = items.filter((e) => !e.isDirectory).map((e) => e.uri);
 
   return (
-    <View style={{ flex: 1, padding: 16, backgroundColor: '#fff' }}>
+    <SafeAreaView style={{ flex: 1, padding: 16, backgroundColor: '#fff' }}>
       <View style={row}>
         {button('Allow file access', () => { openAccessSettings().catch(() => setMessage('Open Settings and allow “All files access” for Gist.')); })}
         {button('Scan phone', () => Alert.alert('Search this phone for books?', 'All folders will be checked.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Search', onPress: async () => add(await storageRoots(ports.list)) }]))}
@@ -134,8 +136,8 @@ export function AddBooksScreen({ onOpen }: { onOpen?: (book: LibraryBook) => voi
           {selected.size > 0 && button(`Add ${selected.size}`, () => add(items.filter((e) => selected.has(e.uri))))}
         </>
       ) : (
-        <LibraryScreen key={books.length} onOpen={onOpen} />
+        <Text style={{ paddingVertical: 12 }}>Choose a folder or files above. Books you add appear in your library.</Text>
       )}
-    </View>
+    </SafeAreaView>
   );
 }

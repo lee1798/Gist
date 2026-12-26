@@ -19,7 +19,7 @@ const base = () => ({
   total: 1, view: { sort: 'recent', filter: 'all', shelf: null }, counts: { all: 1, reading: 1, unread: 0, finished: 0 }, sortOpen: false, openSort: fn(), closeSort: fn(), chooseSort: fn(), setFilter: fn(), resetView: fn(),
   shelfName: undefined, shelfOptions: [], shelfSheetOpen: false, openShelfSheet: fn(), closeShelfSheet: fn(), chooseShelf: fn(), manageShelves: fn(), shelvesFor: null, bookShelfChoices: [], toggleBookShelf: fn(), createShelfForBook: fn(), closeBookShelves: fn(), shelvesFromOptions: fn(),
   banner: null, notice: null, importing: false, importStep: 1, addOpen: false, optionsFor: null, syncFailureShowing: false,
-  openBook: fn(), openAddSheet: fn(), closeAddSheet: fn(), importFromSheet: fn(), scanFromSheet: fn(), openSearch: fn(), openScan: fn(),
+  openBook: fn(), openAddSheet: fn(), closeAddSheet: fn(), importFromSheet: fn(), scanFromSheet: fn(), browseFromSheet: fn(), openSearch: fn(), openScan: fn(),
   showOptions: fn(), closeOptions: fn(), markFinished: fn(), removeBook: fn(), cancelImport: fn(), retrySync: fn(),
 });
 const show = async () => render(<ThemeProvider><LibraryTab /></ThemeProvider>);

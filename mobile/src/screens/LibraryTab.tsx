@@ -29,7 +29,7 @@ export function LibraryTab() {
       {p.notice && <Snackbar message={p.notice} bottom={96} />}
       {p.syncFailureShowing && <Snackbar message="Sync failed. Your words are safe on this phone." actionLabel="Retry" bottom={96} onAction={p.retrySync} />}
       <SortSheet visible={p.sortOpen} value={p.view.sort} onChange={p.chooseSort} onClose={p.closeSort} />
-      <AddBookSheet visible={p.addOpen} onClose={p.closeAddSheet} onImport={p.importFromSheet} onScan={p.scanFromSheet} />
+      <AddBookSheet visible={p.addOpen} onClose={p.closeAddSheet} onImport={p.importFromSheet} onBrowse={p.browseFromSheet} onScan={p.scanFromSheet} />
       <BookOptionsSheet book={p.optionsFor} onClose={p.closeOptions} onMarkFinished={p.markFinished} onRemove={p.removeBook} onShelves={p.shelvesFromOptions} />
       <ShelfSheet visible={p.shelfSheetOpen} shelves={p.shelfOptions} total={p.total} activeId={p.view.shelf} onChoose={p.chooseShelf} onManage={p.manageShelves} onClose={p.closeShelfSheet} />
       <BookShelvesSheet book={p.shelvesFor} choices={p.bookShelfChoices} onToggle={p.toggleBookShelf} onCreate={p.createShelfForBook} onClose={p.closeBookShelves} />

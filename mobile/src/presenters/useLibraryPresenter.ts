@@ -121,6 +121,10 @@ export function useLibraryPresenter(navigation: Nav) {
     openAddSheet: () => setAddOpen(true),
     closeAddSheet: () => setAddOpen(false),
     importFromSheet: () => importBook(),
+    browseFromSheet: () => {
+      setAddOpen(false);
+      navigation.navigate('AddBooks');
+    },
     scanFromSheet: () => {
       setAddOpen(false);
       navigation.navigate('Scan');
